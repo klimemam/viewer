@@ -525,7 +525,7 @@ std::string peerRefusal(const std::string& path, RefusedBy by) {
     // own reason rather than the peer's; a remote row losing the same reason is
     // the same defect facing the other way (verify-matrix G7).
     {
-        std::string vid = videoRefusal(path);
+        std::string vid = videoRefusal(path, VideoDoor::OverLink);
         if (!vid.empty()) return vid;
     }
     // The fall-through: a name with no row, no decoder here, and no measured

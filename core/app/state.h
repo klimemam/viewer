@@ -39,6 +39,7 @@
 #include "../adapter.h"              // adapter::Run (App::ReaderJob)
 #include "../watch.h"                // watch::Finding - what Watch has CONFIRMED
                                      // about a stack's files (watch-design §4)
+#include "../videoread.h"            // videoread::Decoder - a video file's frames (#335)
 #include "../videowrite.h"           // videowrite::VideoSink - the open file a
                                      // stack-to-video export is writing into (#253)
 #include "../browse/browse_state.h"  // browse::Instance and the rb types (P7 §3);
@@ -363,6 +364,17 @@ struct FrameSource {
     std::string remoteKeyLayout;
     bool remoteKeyRequires15 = false;
     std::string remoteErr;            // background fetch failed; preview is all we have
+    // WHAT THESE NUMBERS ARE, when they are not DN (#335). "" for every file
+    // this viewer reads as stored values - which is every file but one kind:
+    // a frame ffmpeg DECODED out of a lossy video, whose values are a picture
+    // of the scene and not the sensor's. Then this is the one sentence -
+    //   decoded video (h264, yuv420p) — display-referred, not DN
+    // - and every surface that shows a value prints it in amber beside it
+    // (docs/features/media/video-support.md §6, 2026-12-02). On the SOURCE,
+    // because it is a fact about the pixels: a crop's copy-on-write clone
+    // carries it, and anything COMPUTED from such pixels (a frame average)
+    // inherits it rather than laundering the label away.
+    std::string provenance;
     // raw reload parameters (sessions + post-open reinterpretation; -1 = not raw)
     int rawDtype = -1, rawInterp = 0, rawOffset = 0;
     bool rawLE = true;
@@ -1032,13 +1044,17 @@ struct OpenDecoded {
 // Which door a path goes through. Not the extension table itself - that stays
 // in openPath, which is the one place allowed to decide what a name means; this
 // is the answer it reached, carried to the worker.
-enum OpenKind { OK_None = 0, OK_Npy = 1, OK_Npz = 2, OK_Picture = 3 };
+enum OpenKind { OK_None = 0, OK_Npy = 1, OK_Npz = 2, OK_Picture = 3, OK_Video = 4 };
 struct OpenPre {
     FrameSource stat;                  // the PRE-read stat (§6.2), taken by the worker
     std::vector<uint8_t> bytes;        // the file, already read
     std::string member;                // .npz: which member `dec` holds, if any
     OpenDecoded dec;
     bool decoded = false;              // `dec` is usable (false = bytes only)
+    // OK_Video (#335): what ffprobe said, and frame 0 already decoded, so the
+    // landing builds the stack without starting a process on the UI thread.
+    std::shared_ptr<videoread::Decoder> video;
+    std::vector<float> videoFrame0;
 };
 
 // ---- ...and the same split for a RELOAD (the 2026-09-28 report) -------------
@@ -1981,6 +1997,17 @@ struct App {
         // so that seqAutoReloadMark does not have to parse it back out of one.
         // Set and cleared with autoReloadNote, always together.
         std::string autoReloadWhen;
+        // ---- a VIDEO FILE opened as this stack (#335) ------------------------
+        // The decoder that owns the one long-lived ffmpeg pipe, or null for
+        // every other stack. Its frames are NOT all resident: a frame document
+        // exists for every one of N, and only the frames near the one on screen
+        // hold pixels (core/app/video_stack.inc). Shared, not unique, because a
+        // SeqInfo is copied on every reseat of the table; the last copy to go
+        // kills the child (Decoder's destructor), and closeStack drops it.
+        std::shared_ptr<videoread::Decoder> video;
+        std::string videoPath;            // the file, for the Inspector and the session
+        // (Its rate - ffprobe's avg_frame_rate - goes in sourceFps above, the
+        // same field a y4m's F fills: playback and the export default read it.)
         // The per-frame X axes the Temporal charts can plot against (#314),
         // NAMED, so a stack can carry time AND exposure AND temperature at
         // once and each chart picks one. Legitimately per-STACK (unlike
@@ -2138,6 +2165,7 @@ struct App {
                 s.refW = s.refH = s.refCh = 0;
                 s.remoteUrl.clear(); s.remoteHost.clear(); s.remoteFiles.clear();
                 s.axes.clear();
+                s.video.reset();
             }
             v_.swap(fresh);
             rev_++;

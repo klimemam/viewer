@@ -2275,6 +2275,9 @@ static void fmtTick(char* buf, size_t n, double v, bool integer) {
 // second spelling of these two sums.
 static float plotMarginT() { return ImGui::GetFontSize() + 4 * app.uiScale; }
 static float plotMarginB() { return ImGui::GetFontSize() * 2 + 6 * app.uiScale; }
+// The x label in amber instead of the text ink, for as long as a panel holds
+// this up - the histogram does while its A side is decoded video (#335).
+static bool g_plotXLabelAmber = false;
 static PlotRect beginPlot(const char* xLabel, const char* yLabel,
                           float xmin, float xmax, float ymin, float ymax,
                           bool xInt, bool yInt, float height) {
@@ -2336,7 +2339,8 @@ static PlotRect beginPlot(const char* xLabel, const char* yLabel,
     {
         const char* xl = xLabel ? xLabel : "x";
         ImVec2 ts = ImGui::CalcTextSize(xl);
-        dl->AddText(ImVec2((pr.p0.x + pr.p1.x - ts.x) * 0.5f, pr.p1.y + 2 * s + fh), txt, xl);
+        dl->AddText(ImVec2((pr.p0.x + pr.p1.x - ts.x) * 0.5f, pr.p1.y + 2 * s + fh),
+                    g_plotXLabelAmber ? AB_AMBER32 : txt, xl);
     }
     ImGui::Dummy(ImVec2(wid, height + marginT + marginB));
     pr.ok = true;

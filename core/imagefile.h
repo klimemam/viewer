@@ -250,7 +250,17 @@ std::string dialogPattern();
 //
 // Implemented in core/y4mread.cpp, beside the one video container that IS read,
 // because the two halves of that decision only make sense together.
-std::string videoRefusal(const std::string& path);
+//
+// Since #335 these names have a SECOND door that is not this table either: with
+// ffmpeg and ffprobe on PATH the client opens them view-only, decoded by those
+// programs (core/videoread.h) and labelled as not DN. This sentence is what is
+// said when that door is shut - no tools here, or the file is on a peer.
+// Which way out the sentence offers (#335). NoTools: THIS machine has no
+// ffmpeg + ffprobe on PATH, so the way out is to put them there (the file then
+// opens view-only, core/videoread.h). OverLink: the file is on a PEER, which
+// decodes no video (#335 ruling 5), so the way out is to bring it here.
+enum class VideoDoor { NoTools, OverLink };
+std::string videoRefusal(const std::string& path, VideoDoor door = VideoDoor::NoTools);
 
 // The headerless RAW extensions - the files that state NOTHING about their own
 // shape, so a person has to. Not rows in the table above and never will be: a

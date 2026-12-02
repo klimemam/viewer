@@ -194,10 +194,21 @@ static void writeSessionTo(std::ostream& f, SessionReport* repOut = nullptr) {
     // recipe) both have their own line below, and that is where the writer knows
     // whether the recipe could be written at all. What is left in this loop is
     // the picture with no file AND no derivation: a ROI montage.
+    std::unordered_set<int> videoSaid;
     for (auto& d : app.images) {
         if (!d->src->path.empty() || !d->avgOfPath.empty()) continue;
         const App::SeqInfo* psq = d->seqId != 0 ? seqInfo(d->seqId) : nullptr;
         if (psq && psq->dt.made()) continue;         // a detrend product: see below
+        // A video file's frames (#335) carry no path on purpose, and a session
+        // does not reopen them yet. Said ONCE per stack, by the file - not
+        // once per frame, which for a clip is thousands of identical lines.
+        if (psq && psq->video) {
+            if (videoSaid.insert(psq->id).second)
+                rep.note(LK_NoFile, baseName(psq->videoPath) +
+                                    " (a video stack: open the file again - sessions do not "
+                                    "reopen video yet)");
+            continue;
+        }
         rep.note(LK_NoFile, d->name);
     }
     for (auto& d : app.images) {

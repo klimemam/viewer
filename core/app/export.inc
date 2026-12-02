@@ -100,6 +100,15 @@ static std::string exportRefusalFor(const ImageDoc* im) {
         return "this is the decimated preview (every " +
                std::to_string(im->src->remoteStep) + "th pixel), not the frame - "
                "wait for the full frame to land, then export";
+    // A frame with a shape and no pixels. A VIDEO stack's frames are like that
+    // until they are near the one on screen (#335), and they are not refused:
+    // every exporter decodes its frame first (videoEnsure), and a stack export
+    // asks this of all N frames before it writes the first. Anything else
+    // without pixels is the backstop's case - never written as whatever an
+    // empty buffer renders to.
+    if (im->px().size() < (size_t)im->w * im->h * im->ch && !isVideoFrame(im))
+        return "this frame holds no pixels right now (a video stack decodes the frames "
+               "near the one on screen) - step onto it, then export";
     return {};
 }
 

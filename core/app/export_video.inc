@@ -353,6 +353,10 @@ static bool pumpVideoExport() {
                            " was closed while the video was being written");
         return false;
     }
+    // A video stack's frame is decoded on its turn (#335) - the job steps
+    // through the stack one frame per UI frame, which is a forward read of
+    // the decoder's pipe.
+    videoEnsure(d);
     // The same two refusals the start already made, asked again per frame: a
     // full frame can be REPLACED by a preview while this runs (a reload, a
     // remote re-fetch), and a stack whose frames changed size mid-write would

@@ -372,7 +372,7 @@ beta_48x16.bin: opened with "MyCam 32x24" (32x24 u16 gray) - this session's reci
 | **ベンダ RAW** | `.dng .cr2 .cr3 .nef .arw .orf .rw2 .raf .pef .srw` ほか(Canon / Nikon / Sony / Olympus / Panasonic / Fujifilm / Apple ProRAW …) | **センサが数えた CFA モザイクそのもの**が 1ch で入ります。デモザイクも WB もガンマも**しません**(下記) |
 | **TIFF** | 8/16bit 整数と **32bit float**、grey / grey+alpha / RGB / RGBA、II・MM 両方、strip、無圧縮 / PackBits / LZW / Deflate(predictor 付きも) | **複数ページは stack になります**(下記)。読めないものは**名指しで断ります** |
 | **OpenEXR** | half / float、scanline と 1レベル tiled、圧縮は全種(ZIP・PIZ・DWA など) | **シーンリニアの値をそのまま**入れます —— トーンマップも clamp もしません。**レイヤは1枚ずつ別の画像**になります(下記) |
-| **y4m** | progressive、8〜16bit の**輝度のみ**、Cmono / C420 / C422 / C444 など | **1ファイル = 1つの stack。** 非圧縮なので値は DN。他の動画形式は名指しで断ります(§2.3c) |
+| **y4m** | progressive、8〜16bit の**輝度のみ**、Cmono / C420 / C422 / C444 など | **1ファイル = 1つの stack。** 非圧縮なので値は DN。mp4 / mov / mkv / avi / webm などは ffmpeg が PATH にあれば「見るだけ」の stack として開きます(§2.3c) |
 
 - チャンネル数は npy と同じ規則: **grey は 1ch、RGBA は 4ch**(モノクロが 4ch に
   水増しされることはありません)
@@ -513,38 +513,100 @@ beauty.exr: OpenEXR: multi-part EXR (2 parts): each part is a separate image
 読む」を、配布物ごとに違う話にしないためです。ビルドする側の代償は
 付録の「ビルドとネットワーク」を見てください。
 
-### 2.3c 動画 — y4m だけ開きます(理由があります)
+### 2.3c 動画 — y4m は測定値、mp4 などは ffmpeg があれば「見るだけ」で開きます
 
 **`.y4m` は開きます。1ファイルが1つの stack** になり、フレームは提示順、値は
 **ビット完全な DN** です(輝度プレーンのみ)。時間方向の解析もフレーム送りも
 連番フォルダの stack とまったく同じに使えます。
 
-**`.mp4` / `.mov` / `.mkv` / `.avi` / `.webm` などは開きません。** 「未対応」では
-なく**測ってから決めた**結果です: 8bit の lossy 往復に通すと、既知の
-σ_t = 40 DN16 が **0.00 になります**(劣化ではなく消滅)。8bit で表現できる
-ノイズも 11% 減衰し、GOP 周期のバイアスが乗ります。**その stack でノイズを
-測ると、測っているのはエンコーダです。**
+**`.mp4` / `.mov` / `.mkv` / `.avi` / `.webm` などは、`ffmpeg` と `ffprobe` が
+PATH にあれば開きます(2026-12 から、#335)。** このビルドは codec を**リンク
+しません** —— PATH 上の ffmpeg / ffprobe を**外部プログラムとして**呼びます
+(書き出しの FFV1 が §2.3d で ffmpeg を呼ぶのと同じ形)。
 
-なので落としても黙って失敗しません。**形式名・理由・変換コマンド**が出ます:
+- **1ファイル = 1つの stack。** フレーム数・fps・各フレームの時刻は ffprobe が
+  ファイルの索引から数えます(デコードはしないので速い)。stack には名前付き軸
+  **`time (s)`**(各フレームの提示時刻、先頭フレームから)が付き、Temporal の
+  x に選べます。fps は stack が覚えていて、stack の再生の既定の速さになります
+- **全フレームを展開はしません。** 1080p × 1 万フレームは載らないので、
+  **画面のフレームの近く**だけが画素を持ちます(メモリ予算の 1/8・最大 1 GB、8〜96 枚)。
+  フレーム送りの仕方で取り出し方が違います:
+
+  | 操作 | 取り出し方 |
+  |---|---|
+  | **コマ送り(→)** | 開いたままの ffmpeg 1 本のパイプから次のフレームを読む(プロセスは起動しない) |
+  | **ジャンプ**(スクラブバー、16 フレームより先) | その位置へ**正確に seek** する新しい ffmpeg(`-ss` を `-i` の前に置く入力 seek: 手前のキーフレームから復号して目的のフレームまで捨てる。**キーフレームに丸めない**) |
+  | **コマ戻し(←)** | 戻った先を末尾にした**塊**(最大 32 枚)を読む。続くコマ戻しはその塊から出るので、プロセスは塊ごとに 1 本 |
+
+- **色**: 元が色付きなら **RGB 3ch**(8bit なら 8bit、10bit 以上なら 16bit)、
+  モノクロなら 1ch
+- **見るだけの印。** lossy な codec(H.264 / HEVC / VP9 / ProRes など)の
+  フレームは、**値が DN ではない**ことを画面のどこでも言います。文言は1つ:
+
+  ```
+  decoded video (h264, yuv420p) — display-referred, not DN
+  ```
+
+  **琥珀色で**、Files の行(`decoded video` の印、ツールチップに全文)、
+  Inspector、status bar(`|  decoded video - not DN`)、Histogram の x 軸、
+  そして統計パネル(Histogram / Projection / Temporal / ROI / Analysis)の
+  先頭に出ます。**統計は計算します** —— ただし値の横に必ずこの印があり、
+  TSV に書き出すと `# NOTE: side A: decoded video (...)` の行が入ります。
+  「値が統計に流れない」ではなく「**流れたら必ず名乗る**」が規則です
+  ([video-support.md §6](../features/media/video-support.md))
+- **可逆の codec は測定値として**読みます(印なし、y4m と同じ扱い)。判定は
+  ffprobe の codec 名の表です:
+
+  | codec | 扱い |
+  |---|---|
+  | `ffv1` `huffyuv` `ffvhuff` `utvideo` `magicyuv` `rawvideo` `v210` `v410` `r210` `png` `qtrle` | **可逆**: グレーと YUV は**輝度プレーンをそのまま**(クロマは読まない —— y4m と同じ理由)、8bit RGB はそのまま |
+  | `prores`(4444 XQ も) | **lossy**: 量子化のある DCT codec。「視覚的に」可逆なだけ |
+  | それ以外すべて | lossy(印あり)。知らない codec は安全側に倒す |
+
+  可逆 codec でも、10bit 以上の RGB は `rgb48le` への変換で値が尺度変換される
+  ので印が付きます
+- **途中で切れたファイルは「n of N」を言います。** デコーダが途中で止まると、
+  そのフレームには値の代わりに NaN が入り、Inspector に ffmpeg 自身の言葉付きで
+  `the decoder stopped after frame 12 - 12 of 20 frames could be decoded (ffmpeg: ...)`
+  が出て、stack は読めた 12 枚に切り詰められ(Files は `12/20f`)、各フレームの
+  note にも同じ文が付きます
+- **閉じれば ffmpeg も終わります**(stack を閉じると、そのデコーダの子プロセスは
+  殺して回収します)
+- **まだできないこと**: セッションへの保存(動画の stack はセッションに入らず、
+  保存時に「開き直してください」と言います)。Temporal / Projection の
+  stack 全体の統計は、**いま画素を持っているフレームだけ**で計算されます
+  (持っていないフレームは「not resident」として数えられます)
+
+**ffmpeg が無いときは、今までどおり名指しで断ります。** 理由と、2 つの道 ——
+ffmpeg を PATH に置けば見るだけで開ける、測るなら y4m に変換する —— が出ます:
 
 ```
-capture.mp4: MP4 (H.264/HEVC) needs a video codec this build does not link.
-  Decoded 8-bit video is display-referred, not DN - a known sigma_t of 40 DN16
+capture.mp4: MP4 (H.264/HEVC) needs a video codec this build does not link; it
+  decodes video through the `ffmpeg` and `ffprobe` on PATH, and this machine's
+  PATH does not have both. Put them on PATH and it opens VIEW-ONLY: one stack,
+  every value labelled "decoded video - display-referred, not DN". Not DN,
+  because decoded 8-bit video is display-referred - a known sigma_t of 40 DN16
   comes back as 0.00 ...
-  Convert the frames you want to measure and open the .y4m:
+  To MEASURE a lossy one, convert the frames and open the .y4m:
       ffmpeg -i "capture.mp4" -pix_fmt gray16le -strict -1 out.y4m
 ```
 
-そのまま貼れば `.y4m` になり、それは開きます。`.mov` / `.mkv` / `.avi` は
-可逆 codec (FFV1 など) を入れられるコンテナなので、その場合の話も文面に出ます。
+**なぜ lossy は測定値にならないのか**は測ってあります: 8bit の lossy 往復に
+通すと、既知の σ_t = 40 DN16 が **0.00 になります**(劣化ではなく消滅)。8bit で
+表現できるノイズも 11% 減衰し、GOP 周期のバイアスが乗ります。**その stack で
+ノイズを測ると、測っているのはエンコーダです。** だから開けても印が付きます。
+
+**リモート(ssh の peer)の動画は開きません。** peer は動画をデコードしません。
+断り文が「**このマシンにコピーすれば**(ffmpeg があれば)見るだけで開ける」と
+言います。
 
 **y4m のうち断るもの**: インターレース(1フレームが2フィールド = **2つの瞬間**
 なので、その σ_t は時間ノイズではありません)、知らない colour space。
 **クロマは読みません** —— 2x2 に1サンプルから色を作るのは補間で、補間値は
 測定値ではないからです(あったことは note に出ます)。
 
-**途中で切れたファイルは「n of N」を言います。** y4m はフレーム数をどこにも
-書かないので、N は**残ったバイトから割り算で出した数**です。
+**y4m の途中で切れたファイルも「n of N」を言います。** y4m はフレーム数を
+どこにも書かないので、N は**残ったバイトから割り算で出した数**です。
 
 測定と判断の全文: [video-support.md](../features/media/video-support.md)
 
@@ -552,7 +614,7 @@ capture.mp4: MP4 (H.264/HEVC) needs a video codec this build does not link.
 
 ### 2.3d stack を lossless 動画に**書き出す**(表示レベルのまま)
 
-**読む**側は上のとおり y4m だけですが、**書く**側は別の話です。
+**読む**側は上のとおり(y4m は測定値、他の動画は ffmpeg があれば見るだけ)ですが、**書く**側は別の話です。
 File > **Export stack as video (displayed levels)...**(キャンバスの右クリック、
 「Save image as PNG...」の隣にも同じ項目)で、いま開いている stack の全フレームを
 **1本の lossless 動画**にします。

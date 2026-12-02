@@ -858,6 +858,11 @@
             // bytes. The reason is a MEASUREMENT (docs/features/media/video-support.md §1), not
             // an opinion about lossy compression.
             {
+                // The REFUSAL is under test, so the tools are ABSENT here
+                // whatever this runner has installed (#335: with ffmpeg and
+                // ffprobe on PATH this same file goes to the video door, and
+                // --vread-selftest asserts that half).
+                VideoToolsAbsentForTest videoGone;
                 ImageDoc* d = open1("capture.mp4");
                 const std::string msg = app.toast;
                 fprintf(stderr, "mediaselftest: M28 mp4 -> \"%s\"\n", msg.c_str());

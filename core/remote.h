@@ -508,6 +508,52 @@ bool runSshScript(const std::string& host, int port, const std::string& script,
                   std::string& output, std::string& err, double timeoutSec = 60.0,
                   const std::atomic<bool>* abort = nullptr, SshRun* run = nullptr);
 
+// ---- a LOCAL child this process reads from (#335) ---------------------------
+// ffprobe and ffmpeg, decoding a video file on this disk. Not a peer and not
+// ssh, but started by the SAME spawn as both of them - the one that holds
+// processSpawnMutex from the first inheritable pipe to the close of the child's
+// ends (#327, spawn_lock.h) - because a second spawn path is a second place
+// that lock can be forgotten, and #327 was exactly that.
+//
+// stdin is closed at once (the child reads nothing), stdout is the data and
+// stderr is DRAINED alongside it on every read: a decoder that complains about
+// a damaged stream fills a stderr pipe long before its stdout, and a reader
+// that only waited on stdout would then wait forever. The last kChildStderrCap
+// bytes are kept - the cause is what a decoder says last.
+struct Pipe;
+constexpr size_t kChildStderrCap = 16 * 1024;
+class Child {
+public:
+    Child();
+    ~Child();                                    // stop(): never outlives its owner
+    Child(const Child&) = delete;
+    Child& operator=(const Child&) = delete;
+    bool start(const std::vector<std::string>& argv, std::string& err);
+    // Exactly n bytes of stdout. false = the child closed stdout first (it
+    // ended, or died), the abort flag fired, or nothing at all arrived for
+    // idleTimeout seconds. `got` says how many bytes DID arrive.
+    bool readExact(void* buf, size_t n, size_t* got = nullptr);
+    // stdout to its end (cap bytes at most - a probe that prints more than that
+    // is not answering the question that was asked).
+    bool readAll(std::string& out, size_t cap);
+    // The exit status, waited for up to timeoutSec; -1 when it is still running
+    // then or the OS will not say. A signal death is 128 + signo.
+    int wait(double timeoutSec);
+    // Terminate (if still running) and reap. Idempotent.
+    void stop();
+    bool started() const;
+    const std::string& stderrText() const { return errText_; }
+    void setAbort(const std::atomic<bool>* a) { abort_ = a; }
+    void setIdleTimeout(double sec) { idle_ = sec; }
+private:
+    bool pump(void* buf, size_t n, size_t& have);
+    Pipe* p_ = nullptr;
+    std::string errText_;
+    const std::atomic<bool>* abort_ = nullptr;
+    double idle_ = 0;
+    bool outOpen_ = false, errOpen_ = false;
+};
+
 // Accepted forms, in order of standards-conformance:
 //   ssh://user@host[:port]/abs/path   RFC 3986: after the colon comes a PORT,
 //                                     and the path is always absolute

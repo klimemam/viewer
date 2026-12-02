@@ -215,6 +215,14 @@ static bool g_cjkFontSelftest = false;
 // videoSelftest().
 static bool g_videoSelftest = false;
 
+// --vread-selftest: a video FILE opened as one stack (#335) - which frame
+// arrives forward / on a jump / stepping back (accurate seek), the bound on
+// what stays resident, the amber provenance on every surface, n of N for a
+// stream that ends early, the refusal without ffmpeg - against a stand-in
+// ffmpeg on every runner, and against the real one where it is on PATH. See
+// vreadSelftest().
+static bool g_vreadSelftest = false;
+
 // --asyncopen-selftest: the open WORKER (issue #232 stage 2). What it fixes is
 // the one thing a headless test can fix about a freeze - not the milliseconds,
 // which need a real window and a WM_NULL ping, but the STRUCTURE: that openPath
@@ -782,6 +790,9 @@ static void printUsage() {
         "  --video-selftest            a stack written as a lossless video (#253): the\n"
         "                              AVI container, the refusals, and that a video\n"
         "                              frame IS the PNG export of that frame\n"
+        "  --vread-selftest            a video file opened as one stack (#335): the\n"
+        "                              frame each step / jump / step back lands, the\n"
+        "                              resident bound, the decoded-video label\n"
         "  --profile-noise-selftest    single-frame horizontal/vertical banding ratios\n"
         "  --numalign-selftest         a column of numbers lines up on its decimal\n"
         "                              point: shared decimals with hysteresis, a\n"
@@ -1010,6 +1021,8 @@ static void parseCli(int argc, char** argv) {
             g_cjkFontSelftest = true;              // handled in main()
         } else if (a == "--video-selftest") {
             g_videoSelftest = true;                // handled in main()
+        } else if (a == "--vread-selftest") {
+            g_vreadSelftest = true;                // handled in main()
         } else if (a == "--anaprov-selftest") {
             g_anaProvSelftest = true;              // handled in main()
         } else if (a == "--stackana-selftest") {

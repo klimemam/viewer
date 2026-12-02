@@ -13,6 +13,39 @@ static std::string abValueUnit(const std::string&) {
     return "DN";
 }
 
+// ...and the one exception to it, which is not a unit but a STATEMENT (#335):
+// a frame ffmpeg decoded out of a lossy video holds a picture of the scene,
+// not the sensor's numbers. The statistics are computed anyway - #335's
+// ruling reads video-support.md §6's "values must not flow into statistics"
+// as "values that flow into statistics name themselves" - and this is the
+// naming: one amber line at the head of every statistics panel (Histogram,
+// Projection, Temporal, ROIs, Analysis), carrying FrameSource::provenance
+// verbatim for each side that has one. "" = every side's values are DN.
+static std::string decodedVideoBannerText() {
+    std::vector<std::pair<std::string, const ImageDoc*>> sides;
+    sides.push_back({ "A", cur() });
+    if (app.compareMode != App::CmpOff) {
+        sides.push_back({ "B", resolveB() });
+        for (const ResolvedSlot& rs : resolveSlots())
+            sides.push_back({ slotName(rs.idx), rs.doc });
+    }
+    std::string out;
+    for (const auto& s : sides) {
+        const std::string& pv = docProvenance(s.second);
+        if (pv.empty()) continue;
+        if (!out.empty()) out += "\n";
+        out += (sides.size() > 1 ? s.first + ": " : std::string()) + pv;
+    }
+    return out;
+}
+static void drawDecodedVideoBanner() {
+    const std::string t = decodedVideoBannerText();
+    if (t.empty()) return;
+    ImGui::PushStyleColor(ImGuiCol_Text, AB_AMBER);
+    ImGui::TextWrapped("%s", t.c_str());
+    ImGui::PopStyleColor();
+}
+
 // ...and WHOSE range that value is plotted against. It has to name the range
 // actually in force: with the union default the x axis spans A and B together,
 // and an axis that still says "A's black-white range" is simply telling the
@@ -66,6 +99,11 @@ static std::string abHistXLabel(const ImageDoc* a, const ImageDoc* b,
                  xu.c_str(), xr, a->dtype.c_str(), b->dtype.c_str(), gr);
     else
         snprintf(xl, sizeof xl, "pixel value (%s, %s)%s", xu.c_str(), xr, gr);
+    // The axis says what its values ARE when they are not DN (#335): the
+    // provenance sentence, after everything above, and the panel draws the
+    // label in amber while it is there (g_plotXLabelAmber).
+    const std::string& pv = docProvenance(a);
+    if (!pv.empty()) return std::string(xl) + "  -  " + pv;
     return xl;
 }
 
@@ -412,6 +450,8 @@ static void drawPanelHistogram() {
     g_histZoomProbe.clear();
     ImageDoc* im = cur();
     histZoomSync(im);
+    drawDecodedVideoBanner();
+    struct AmberOff { ~AmberOff() { g_plotXLabelAmber = false; } } amberOff;
     if (im && im->w > 0 && im->h > 0) {
         HistGrid zg;
         const HistGrid* zp = histZoomGridNow(zg);
@@ -717,6 +757,7 @@ static void drawPanelHistogram() {
                                                 : "pixel count (max %u)", H.maxBin);
         const std::string xlBuf = abHistXLabel(im, Bim, H);
         const char* xl = xlBuf.c_str();
+        g_plotXLabelAmber = !docProvenance(im).empty();   // reset after the plots, below
         // The x axis is the BIN GRID, not the black-white range. plotSeries
         // places bin b positionally, at b/nBins of the rect, so the rect has to
         // span exactly what the bins span - and since the grid snaps outward

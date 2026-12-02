@@ -316,6 +316,7 @@ static void drawProjCell(const ProjCell& c, const NumCol& col, const App::ProjSt
 }
 
 static void drawPanelProjection() {
+    drawDecodedVideoBanner();   // values that are not DN say so first (#335)
     g_projSideProbe.clear();
     g_numAlignProbe.clear();
     g_projCurveProbe.clear();

@@ -336,8 +336,15 @@ static bool montageROI(bool horizontal, std::string& err, bool perFrameAuto = fa
     S.dtype = im->dtype;
     S.data.assign((size_t)ow * oh * ch, 0.0f);
     for (int k = 0; k < n; k++) {
+        // A video stack keeps only the frames near the one on screen (#335):
+        // the montage decodes each frame it lays out rather than tiling zeros.
+        videoEnsure(app.images[fr[k]].get());
         const ImageDoc& src = *app.images[fr[k]];
         if (src.w != im->w || src.h != im->h || src.ch != ch) continue;   // ragged stack
+        if (src.px().empty()) {
+            err = "frame " + std::to_string(k + 1) + " could not be decoded: " + src.src->remoteErr;
+            return false;
+        }
         const int ox = horizontal ? rw * k : 0;
         const int oy = horizontal ? 0 : rh * k;
         for (int y = 0; y < rh; y++) {
