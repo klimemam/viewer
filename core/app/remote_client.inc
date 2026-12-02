@@ -199,6 +199,8 @@ static void rfWorker() {
             if (app.rfStop) break;
             job = std::move(app.rfQueue.front());
             app.rfQueue.erase(app.rfQueue.begin());
+            app.rfBusySeqId = job.seqId;      // playback's "on its way?" (#334)
+            app.rfBusySeqIndex = job.seqIndex;
             app.rfBusyUid = job.uid;   // inside the lock: the dedupe reads the
                                        // queue and this uid under the same mtx
         }
@@ -272,6 +274,7 @@ static void rfWorker() {
         {
             std::lock_guard<std::mutex> lk(app.rfMtx);
             app.rfDone.push_back(std::move(d));
+            app.rfBusySeqId = 0; app.rfBusySeqIndex = -1;
             app.rfBusyUid = 0;         // done is QUEUED before busy clears, so a
                                        // dedupe that misses both still lands
                                        // behind the result it would duplicate

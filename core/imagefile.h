@@ -95,6 +95,9 @@ struct Image {
     int cfa = 0;                   // 0 none, 1 Bayer, 2 Quad Bayer - only if READ (rule 3)
     int cfaPattern = 0;            // index into CFA_PATTERNS, meaningless when cfa == 0
     std::string member;            // this picture's name INSIDE the file; see above
+    double fps = 0;                // frames per second the CONTAINER declares (a y4m
+                                   // header's F); 0 = it declares none. Not a pixel
+                                   // fact: it is only the default playback rate (#334)
 };
 
 // A format, and whatever reads it in THIS build.

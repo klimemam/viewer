@@ -165,6 +165,9 @@ static void settingsResyncGuiSnapshot();
 // line offers is that file's reloadStackFromDisk, and after sequence.inc
 // because the membership it re-derives every poll uses that file's sibling rule.
 #include "app/watch.inc"
+// Playing a stack like a video (#334): after sequence.inc (selectImage,
+// framesOfSeq) and remote_client.inc (the fetch queue it reads ahead in).
+#include "app/playback.inc"
 
 // ---------------------------------------------------------------- view helpers
 static bool tileEngaged();   // fwd: defined with the tile geometry below
@@ -1759,6 +1762,12 @@ int main(int argc, char** argv) {
     // of the ABI: analytic fixtures whose answer can be written down.
     #include "selftest/anavalue.inc"
 
+    // A stack plays like a video (#334): the state machine on an injected
+    // clock, Space, B's follow, the remote wait, y4m's F and the session.
+    // After anavalue.inc only because it is the newest; it needs openPath and
+    // the session, both long defined by here.
+    #include "selftest/playback.inc"
+
     #include "selftest/abstats.inc"
 
     #include "selftest/tile.inc"
@@ -1945,10 +1954,10 @@ static bool g_watchSuppressed = false;
             // B is hold-to-see-B (handled in drawCanvas); Shift+B pins A as B.
             // In blink mode it is a toggle instead - "ぱちぱち" needs a tap, not
             // a held key. Space doubles as the toggle there (it only pans while
-            // a drag is in progress, which a blink comparison never is).
+            // a drag is in progress, which a blink comparison never is) - that
+            // half lives in playSpaceKey below, which owns every Space press.
             if (app.compareMode == App::CmpFlip && cmpB()) {
-                if (ImGui::IsKeyPressed(ImGuiKey_B, false) ||
-                    ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+                if (ImGui::IsKeyPressed(ImGuiKey_B, false)) {
                     app.flipShowB = !app.flipShowB;
                     app.flipNext = ImGui::GetTime() + std::max(app.flipPeriod, 0.05f);
                 }
@@ -2022,6 +2031,23 @@ static bool g_watchSuppressed = false;
         if (!io.WantTextInput && !popupOpen && io.KeyMods == ImGuiMod_Shift &&
             ImGui::IsKeyPressed(ImGuiKey_B, false))
             pinCurrentAsB();
+        // Space / Shift+Space (#334): play / pause, play backward - or, in a
+        // blink comparison, the A/B toggle. Plain or Shift only; the edges go
+        // to playSpaceKey, which decides (core/app/playback.inc).
+        {
+            const bool keysOk = !io.WantTextInput && !popupOpen &&
+                                (io.KeyMods == ImGuiMod_None || io.KeyMods == ImGuiMod_Shift);
+            const bool mouseDown = ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
+                                   ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
+                                   ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+            playSpaceKey(keysOk && ImGui::IsKeyPressed(ImGuiKey_Space, false),
+                         keysOk && ImGui::IsKeyReleased(ImGuiKey_Space),
+                         ImGui::IsKeyDown(ImGuiKey_Space),
+                         io.KeyMods == ImGuiMod_Shift, mouseDown);
+        }
+        // ...and one playback step, BEFORE anything draws: the frame that
+        // follows describes the document the step landed on, top to bottom.
+        playTick();
         if (!io.WantTextInput && !popupOpen && io.KeyMods == ImGuiMod_Shift &&
             app.compareMode != App::CmpOff) {   // Shift+[ ] : coarse divider steps
             float& fr = app.compareMode == App::CmpSplit ? app.splitFrac : app.wipeFrac;
@@ -2623,7 +2649,9 @@ static bool g_watchSuppressed = false;
                     abStepRefreshOwed(frameT0) ||
                     // auto blink alternates on a timer, so it needs frames with
                     // no input at all - same case as a background load
-                    (app.compareMode == App::CmpFlip && app.flipAuto);
+                    (app.compareMode == App::CmpFlip && app.flipAuto) ||
+                    // a playing stack (#334): frames on a clock, no input
+                    playing();
         // --bench on a FOLDER: accept the picker the way the Load button does,
         // and do not start counting until the loaders are idle. Without the
         // first, a folder given to --bench never loads at all; without the
@@ -2650,15 +2678,26 @@ static bool g_watchSuppressed = false;
                         tileEngaged() ? 1 : 0);
             }
         }
-        bool active = app.wakeFrames > 0 || frameT0 < g_wakeUntil;
+        bool inputActive = app.wakeFrames > 0 || frameT0 < g_wakeUntil;
+        // A playing stack draws on its own clock, so it keeps the loop awake
+        // without any input (#334) - and paces it, below.
+        bool active = inputActive || playing();
         if (active || busy) {
             // Frame pacing lives here, not in the swap: the driver may ignore
             // vsync entirely (measured ~4000 fps with SwapInterval(1)), and this
             // wait returns the instant an event arrives, so it costs no latency.
             // (~100 fps in practice: the OS wait rounds up to its timer tick.)
             double budget = app.lowBandwidth ? 1.0 / 30.0 : 1.0 / 120.0;
-            if (!active) budget = 0.08;        // background progress only
+            // A playing stack wakes the loop when its next frame is DUE (#334):
+            // not a budget later (0.08 s would cap it at 12 fps), and with no
+            // input not a budget sooner either - nothing on screen changes
+            // between its frames. Waiting for a frame to arrive has no due
+            // time; the fetch that lands it wakes the loop itself.
+            const double due = playNextDue();
+            if (!inputActive)                  // background progress only
+                budget = due >= 0 ? std::max(due - lastFrameEnd, 0.0) : 0.08;
             double left = budget - (frameT0 - lastFrameEnd);
+            if (due >= 0) left = std::min(left, due - frameT0);
             // Never sleep on a backlog: ImGui hands out one trickled event per
             // frame, so pacing would show a 100-event fling one notch at a time.
             if (!ImGui::GetCurrentContext()->InputEventsQueue.empty()) left = 0;

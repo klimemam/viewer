@@ -74,6 +74,9 @@ static void askStackVideoExport(int seqId) {
     if (seqId <= 0) return;
     app.videoAskSeqId = seqId;
     app.videoAskCompare = false;
+    // the rate the stack PLAYS at is the rate it is written at, unless the
+    // modal is told otherwise (#334 ruling 7)
+    app.videoFps = (float)stackPlayFps(seqInfo(seqId));
     app.videoAskOpen = true;
 }
 
@@ -239,6 +242,7 @@ static void askCompareVideoExport() {
     if (!why.empty()) { toast(why, true); return; }
     app.videoAskSeqId = compareSpecA(app.videoDlgCmpSpec)->seqId;
     app.videoAskCompare = true;
+    app.videoFps = (float)stackPlayFps(seqInfo(app.videoAskSeqId));   // #334, as above
     app.videoAskOpen = true;
 }
 // Start the compare job under `spec` (null = compareSpecNow()): "" when it is

@@ -1027,6 +1027,7 @@ struct OpenDecoded {
     std::vector<std::string> errs;                   // ...and then why it is null
     std::vector<std::string> members;                // pictures: the part name of docs[k]
     bool named = false;                              // pictures: some part is named (.exr)
+    double fps = 0;                                  // pictures: the rate the file declares, 0 = none
 };
 // Which door a path goes through. Not the extension table itself - that stays
 // in openPath, which is the one place allowed to decide what a name means; this
@@ -1864,6 +1865,17 @@ struct App {
         // 0 = nothing spread this stack's range, so there is nothing to
         // compare against and the row says nothing.
         uint64_t rangeRefUid = 0;
+        // ---- playing the stack like a video (#334) ---------------------------
+        // sourceFps: the frame rate the FILE declares - a y4m header's F, or a
+        // video container's rate (#335). 0 = the source states none. Never
+        // written by the user, never saved: it is re-read with the file.
+        // playFps: the rate the user CHOSE in the canvas footer. 0 = not
+        // chosen, so stackPlayFps() falls back to sourceFps, then to 30.
+        // playLoop: wrap at the end (on by default). playFps and playLoop
+        // travel in the session ("seqplay"), sourceFps does not.
+        double sourceFps = 0;
+        double playFps = 0;
+        bool playLoop = true;
         // ---- the rule this stack's MEMBERSHIP came from (watch-design §6) ----
         // Set at the moment the stack is minted, and only when the file list it
         // was minted from IS its folder's whole sibling group - i.e. when
@@ -2863,6 +2875,10 @@ struct App {
                                       // requestFullRemote's dedupe must see the
                                       // job that left the queue, or a promote
                                       // mid-flight enqueues the fetch twice
+    // ...and which stack frame that job is (#334): playback asks "is frame k of
+    // this stack on its way?" and the job that left the queue is the nearest
+    // answer. Written under rfMtx with rfBusyUid; 0 / -1 = none.
+    std::atomic<int> rfBusySeqId{ 0 }, rfBusySeqIndex{ -1 };
     std::vector<RFetchDone> rfDone;   // guarded by rfMtx
     // pending "load the rest of the folder?" question
     int seqAskImage = -1;
@@ -2897,6 +2913,10 @@ struct App {
                         // the session's per-frame x axes, applied with the name
                         // once the stack exists (same window, same fix)
                         std::vector<NamedAxis> axes;
+                        // ...and its playback rate / loop (#334), same window
+                        // (playFps 0 = the session did not say)
+                        double playFps = 0;
+                        bool playLoop = true;
                         // docs/reference-design.md §5.2: `files` came from the
                         // session's own `stackmember` lines, not from a sibling
                         // scan - i.e. this stack's membership was an EXPLICIT
@@ -3861,6 +3881,33 @@ struct App {
     // 60 fps; moving the scrub bar ahead of the canvas is not an option, because
     // its rectangle is only known once the canvas has been laid out.
     int pendingSelect = -1;
+    // ---- playing a stack like a video (#334, core/app/playback.inc) --------
+    // dir: 0 stopped, +1 forward, -1 backward. Every step goes through
+    // selectImage, the path Left / Right take, so per-frame range, B's
+    // follow-frame and the Temporal / Projection markers come along as they
+    // do for a key press.
+    //
+    // THE CLOCK. Frame k after the anchor is DUE at anchorT + k / fps. A tick
+    // at or after the due time shows exactly ONE frame - never more - so a
+    // draw that runs late makes the playback late, never shorter: this is a
+    // measuring tool, and a skipped frame is a frame nobody looked at. When a
+    // tick arrives a whole period or more past the due time the anchor moves
+    // to that tick, so a slow stretch is not "caught up" afterwards by a burst.
+    // `stepT` holds the wall times of the last steps; the rate they show,
+    // when it is under 90% of the asked rate, is `slowFps` (0 = keeping up).
+    struct Playback {
+        int dir = 0;
+        int seqId = 0;
+        double anchorT = 0;
+        long steps = 0;               // steps since anchorT
+        double stepT[8] = {};
+        int stepN = 0;
+        double slowFps = 0;
+        int waitOrd = -1;             // the 0-based frame being waited for, -1 none
+        // Space is a TAP: it acts on release, and only when no mouse button
+        // went down while it was held - Space+drag pans the canvas.
+        bool spaceArmed = false, spaceShift = false, spaceDragged = false;
+    } play;
     bool lowBandwidth = false;        // remote/ssh: draw the minimum, not a tail
     bool showFps = false;
     bool fitOnSwitch = false;         // view (zoom/pan) is shared; switching keeps it
@@ -3873,6 +3920,14 @@ struct App {
 // THE app. Declared here so every TU that includes this header sees the same
 // object; DEFINED in core/main.cpp — §6 keeps the definition in the spine.
 extern App app;
+
+// The rate a stack plays at (#334), and the stack video export's default:
+// what the user chose, else what the file declares, else 30.
+inline double stackPlayFps(const App::SeqInfo* si) {
+    if (si && si->playFps > 0 && std::isfinite(si->playFps)) return si->playFps;
+    if (si && si->sourceFps > 0 && std::isfinite(si->sourceFps)) return si->sourceFps;
+    return 30.0;
+}
 
 // ---- the Projection frame-statistics worker (issue #283) ---------------------
 // Every FrameJob alive, weakly - the fence below has to find a job by the pixels

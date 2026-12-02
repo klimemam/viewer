@@ -1318,6 +1318,8 @@ static void pumpSequenceAndQueue() {
                 if (app.images[i]->seqId != 0)
                     if (App::SeqInfo* si2 = seqInfo(app.images[i]->seqId)) {
                         if (!r.name.empty()) si2->name = r.name;
+                        si2->playFps = r.playFps;      // #334: 0 = not chosen
+                        si2->playLoop = r.playLoop;
                         // the session's axes REPLACE whatever the rescan found
                         // (loadSession: axesFromSession says why)
                         if (!r.axes.empty()) {
@@ -1558,8 +1560,12 @@ static void selectImage(int idx) {
     }
     if (App::SeqInfo* si = seqInfo(d->seqId)) si->lastImageIdx = idx;
 }
-// time axis: previous / next frame of the current stack
+static void playStop();   // core/app/playback.inc (#334)
+// time axis: previous / next frame of the current stack. A USER step, so it
+// stops a playing stack first (#334 ruling 3: Left / Right stop, then step);
+// playback itself steps through selectImage and never comes here.
 static void gotoFrame(int delta, bool absoluteEdge = false, bool toFirst = true) {
+    playStop();
     ImageDoc* im = cur();
     if (!im) return;
     if (im->seqId == 0) return;                       // lone image: no time axis
@@ -1573,6 +1579,7 @@ static void gotoFrame(int delta, bool absoluteEdge = false, bool toFirst = true)
 }
 // stack axis: previous / next stack, resuming its last viewed frame
 static void gotoStack(int delta) {
+    playStop();                                       // a user move, as above
     const auto& st = stacksCached();
     if (st.empty()) return;
     int cs = 0;
