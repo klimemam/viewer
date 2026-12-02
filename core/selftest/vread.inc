@@ -89,7 +89,7 @@ static int vreadSelftest() {
         check(seq != 0 && framesOfSeq(seq).size() == 60,
               "R2 the file opens as ONE stack of 60 frame documents");
         const App::NamedAxis* tax = si ? si->axis("time") : nullptr;
-        check(si && si->fps == 30.0 && tax && tax->unit == "s" && tax->vals.size() == 60 &&
+        check(si && si->sourceFps == 30.0 && stackPlayFps(si) == 30.0 && tax && tax->unit == "s" && tax->vals.size() == 60 &&
               std::fabs(tax->vals[59] - 59.0 / 30.0) < 1e-6,
               "R2 the stack carries fps and the `time (s)` axis (#314 NamedAxis)");
         check(cur() && cur()->seqId == seq && cur()->seqIndex == 0 && cur()->px().size() == 16 * 12 * 3 &&
@@ -187,7 +187,8 @@ static int vreadSelftest() {
         check(!has(buildTemporalExport('\t'), "NOTE: side A: decoded video"),
               "R8 ...nor a provenance NOTE in the TSV");
         const App::SeqInfo* si = seqInfo(seq);
-        check(si && si->fps == 25.0, "R8 its 25 fps reaches the stack (#334's default rate)");
+        check(si && si->sourceFps == 25.0 && stackPlayFps(si) == 25.0,
+              "R8 its 25 fps reaches the stack: the playback default (#334)");
         closeAll();
     }
     {

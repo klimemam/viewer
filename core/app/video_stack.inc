@@ -323,7 +323,7 @@ static std::string videoOpenLand(const std::string& path, OpenPre* pre) {
     info.name = label + "  (" + std::to_string(I.frames) + " frames)";
     info.video = dec;
     info.videoPath = path;
-    info.fps = I.fps;
+    info.sourceFps = I.fps;          // playback / export default (#334, #336)
     // The time axis (#314's NamedAxis): each frame's presentation time, from
     // the first frame. Temporal can plot against it, and a VFR file's uneven
     // clock is the file's own.

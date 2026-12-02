@@ -754,7 +754,7 @@ static void drawInspector() {
             const App::NamedAxis* ta = vsi->axis("time");
             const double t = ta && im->seqIndex < (int)ta->vals.size() ? ta->vals[(size_t)im->seqIndex] : 0.0;
             ImGui::TextDisabled("video: %s  |  t = %.6g s%s", dispPath(vsi->videoPath).c_str(), t,
-                                vsi->fps > 0 ? ("  |  " + fmtFps(vsi->fps)).c_str() : "");
+                                vsi->sourceFps > 0 ? ("  |  " + fmtFps(vsi->sourceFps)).c_str() : "");
             if (!im->src->remoteErr.empty()) {
                 ImGui::PushStyleColor(ImGuiCol_Text, AB_AMBER);
                 ImGui::TextWrapped("not decoded: %s", im->src->remoteErr.c_str());

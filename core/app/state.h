@@ -2006,10 +2006,8 @@ struct App {
         // kills the child (Decoder's destructor), and closeStack drops it.
         std::shared_ptr<videoread::Decoder> video;
         std::string videoPath;            // the file, for the Inspector and the session
-        // Frames per second as the FILE declares it (avg_frame_rate), 0 when it
-        // does not. Not used here: it is the default rate of stack playback
-        // (#334).
-        double fps = 0;
+        // (Its rate - ffprobe's avg_frame_rate - goes in sourceFps above, the
+        // same field a y4m's F fills: playback and the export default read it.)
         // The per-frame X axes the Temporal charts can plot against (#314),
         // NAMED, so a stack can carry time AND exposure AND temperature at
         // once and each chart picks one. Legitimately per-STACK (unlike
