@@ -418,6 +418,12 @@ static void drawMenuBar(GLFWwindow* win) {
         if (ImGui::MenuItem("Previous frame", "Left / Ctrl+B", false, inSeq)) gotoFrame(-1);
         if (ImGui::MenuItem("First frame", "Home / Ctrl+A", false, inSeq)) gotoFrame(0, true, true);
         if (ImGui::MenuItem("Last frame", "End / Ctrl+E", false, inSeq)) gotoFrame(0, true, false);
+        // #334: the same two verbs as the canvas footer's buttons
+        if (ImGui::MenuItem(playing() ? "Pause" : "Play", "Space", false, inSeq))
+            playToggleForward();
+        if (ImGui::MenuItem(app.play.dir < 0 ? "Pause (backward)" : "Play backward",
+                            "Shift+Space", false, inSeq))
+            playToggleBackward();
         ImGui::Separator();
         if (ImGui::MenuItem("Next stack", "Down / Ctrl+N", false, app.images.size() > 1)) gotoStack(1);
         if (ImGui::MenuItem("Previous stack", "Up / Ctrl+P", false, app.images.size() > 1)) gotoStack(-1);
@@ -1017,6 +1023,8 @@ static void drawHelpAbout() {
                 row("Ctrl+F / Ctrl+B", "next / previous frame (Emacs style)");
                 row("Ctrl+N / Ctrl+P", "next / previous stack");
                 row("Ctrl+A / Ctrl+E", "first / last frame");
+                row("Space",         "play / pause the stack (blink comparison: toggle A/B)");
+                row("Shift+Space",   "play the stack backward");
                 row(SC_MOD "+O",       "open what is selected in Browse (or go there)");
                 row(SC_MOD "+Shift+O", "open a folder");
                 row(SC_MOD "+S",     "save session (view state + images)");
@@ -1029,7 +1037,7 @@ static void drawHelpAbout() {
                 row("right-click",   "actions here (pin / band / crop / delete)");
                 row("Ctrl+wheel",    "zoom at cursor (invertible in View menu)");
                 row("wheel / Shift+wheel", "pan vertical / horizontal");
-                row("middle-drag / Space+drag", "pan");
+                row("middle-drag / Space+drag", "pan (a Space+drag does not play)");
                 row("Shift+drag",    "the other one of pan / new ROI");
                 row("X / Y",         "select the row / column: through the selected pin, the "
                                      "cursor, or widen the selected ROI (press again to restore)");

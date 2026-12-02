@@ -1457,9 +1457,110 @@ static void drawCanvas(ImVec2 avail) {
             ImVec2 cs = ImGui::CalcTextSize(cnt);
             dl->AddText(ImVec2(canvasP1.x - cs.x, botY), IM_COL32(175, 183, 191, 200), cnt);
             g_footerProbe += std::string("count=") + cnt + ";";
+            // ---- play controls (#334): [<] [> / ||] [fps] [loop], LEFT of the
+            // bar - you pick how to move through the stack, then watch where
+            // it is. Drawn with shapes, not glyphs: the UI font is not
+            // guaranteed to carry U+25B6 and friends.
+            float ctlX = canvasP0.x + nameW + ownW + 12 * s;
+            {
+                App::SeqInfo* msi = seqInfo(im->seqId);
+                const bool mine = app.play.seqId == im->seqId;
+                const int pdir = mine ? app.play.dir : 0;
+                const float bsz = lh;
+                const ImU32 ink = IM_COL32(175, 183, 191, 220);
+                const ImU32 lit = IM_COL32(160, 200, 240, 255);
+                auto button = [&](const char* id, const char* tip) {
+                    ImGui::SetCursorScreenPos(ImVec2(ctlX, botY));
+                    bool hit = ImGui::InvisibleButton(id, ImVec2(bsz, bsz));
+                    ImVec2 q0 = ImGui::GetItemRectMin(), q1 = ImGui::GetItemRectMax();
+                    if (ImGui::IsItemHovered()) {
+                        dl->AddRectFilled(q0, q1, IM_COL32(120, 130, 140, 70), 3.0f * s);
+                        ImGui::SetTooltip("%s", tip);
+                    }
+                    ctlX += bsz + 3 * s;
+                    return hit;
+                };
+                const float cy = botY + lh * 0.5f, r = lh * 0.32f;
+                // [<] play backward
+                float x0 = ctlX;
+                if (button("##playrev", pdir < 0 ? "pause (Shift+Space)"
+                                                 : "play backward (Shift+Space)"))
+                    playToggleBackward();
+                {
+                    const float cx = x0 + bsz * 0.5f;
+                    dl->AddTriangleFilled(ImVec2(cx - r, cy), ImVec2(cx + r * 0.8f, cy - r),
+                                          ImVec2(cx + r * 0.8f, cy + r), pdir < 0 ? lit : ink);
+                }
+                // [> / ||] play forward, or pause whatever is playing
+                x0 = ctlX;
+                if (button("##play", pdir != 0 ? "pause (Space)" : "play (Space)"))
+                    playToggleForward();
+                {
+                    const float cx = x0 + bsz * 0.5f;
+                    if (pdir != 0) {
+                        const float bw = r * 0.55f;
+                        dl->AddRectFilled(ImVec2(cx - r * 0.8f, cy - r), ImVec2(cx - r * 0.8f + bw, cy + r), lit);
+                        dl->AddRectFilled(ImVec2(cx + r * 0.8f - bw, cy - r), ImVec2(cx + r * 0.8f, cy + r), lit);
+                    } else {
+                        dl->AddTriangleFilled(ImVec2(cx + r, cy), ImVec2(cx - r * 0.8f, cy + r),
+                                              ImVec2(cx - r * 0.8f, cy - r), ink);
+                    }
+                }
+                // [fps] this stack's rate
+                if (msi) {
+                    double fps = stackPlayFps(msi);
+                    ImGui::SetCursorScreenPos(ImVec2(ctlX, botY));
+                    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3 * s, 0));
+                    ImGui::SetNextItemWidth(ImGui::CalcTextSize("000.00 fps").x + 6 * s);
+                    if (ImGui::InputDouble("##playfps", &fps, 0, 0, "%.4g fps") &&
+                        fps > 0 && fps <= 1000 && std::isfinite(fps)) {
+                        msi->playFps = fps;
+                        playRateChanged();
+                    }
+                    ImGui::PopStyleVar();
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("frames per second for this stack\n"
+                                          "default: the rate the file declares (y4m F), else 30\n"
+                                          "kept per stack, saved in the session");
+                    ctlX = ImGui::GetItemRectMax().x + 3 * s;
+                    // [loop]
+                    x0 = ctlX;
+                    if (button("##playloop", msi->playLoop ? "loop: on (wraps at the end)"
+                                                           : "loop: off (stops at the end)"))
+                        msi->playLoop = !msi->playLoop;
+                    const float cx = x0 + bsz * 0.5f;
+                    const ImU32 c = msi->playLoop ? lit : IM_COL32(140, 148, 156, 150);
+                    dl->PathArcTo(ImVec2(cx, cy), r, 0.6f, 5.6f, 16);
+                    dl->PathStroke(c, 0, 1.6f * s);
+                    // the arrowhead at the arc's open end
+                    const ImVec2 tip(cx + r * cosf(0.6f), cy + r * sinf(0.6f));
+                    dl->AddTriangleFilled(ImVec2(tip.x + r * 0.45f, tip.y - r * 0.05f),
+                                          ImVec2(tip.x - r * 0.35f, tip.y - r * 0.35f),
+                                          ImVec2(tip.x - r * 0.05f, tip.y + r * 0.5f), c);
+                    g_footerProbe += std::string("play=") +
+                                     (pdir > 0 ? "fwd" : pdir < 0 ? "rev" : "stop") +
+                                     ";loop=" + (msi->playLoop ? "on" : "off") + ";";
+                }
+            }
+            // ...and what the playback is doing that the picture cannot say:
+            // waiting for a frame still on the wire, or not keeping the rate.
+            // Right of the bar, in the amber the [own range] token wears.
+            char pst[48] = "";
+            if (app.play.seqId == im->seqId && app.play.dir != 0) {
+                if (app.play.waitOrd >= 0)
+                    snprintf(pst, sizeof pst, "waiting for frame %d", app.play.waitOrd + 1);
+                else if (app.play.slowFps > 0)
+                    snprintf(pst, sizeof pst, "slow: %.3g fps", app.play.slowFps);
+            }
+            float pstW = 0;
+            if (pst[0]) {
+                pstW = ImGui::CalcTextSize(pst).x + 12 * s;
+                dl->AddText(ImVec2(canvasP1.x - cs.x - pstW, botY), IM_COL32(242, 184, 89, 255), pst);
+                g_footerProbe += std::string("playstatus=") + pst + ";";
+            }
             float barH = 5.0f * s;
-            ImVec2 b0(canvasP0.x + nameW + ownW + 12 * s, botY + lh * 0.5f - barH * 0.5f);
-            ImVec2 b1(canvasP1.x - cs.x - 12 * s, botY + lh * 0.5f + barH * 0.5f);
+            ImVec2 b0(ctlX + 9 * s, botY + lh * 0.5f - barH * 0.5f);
+            ImVec2 b1(canvasP1.x - cs.x - pstW - 12 * s, botY + lh * 0.5f + barH * 0.5f);
             if (b1.x > b0.x + 40 * s) {
                 ImGui::SetCursorScreenPos(ImVec2(b0.x, botY));
                 ImGui::InvisibleButton("scrub", ImVec2(b1.x - b0.x, lh));
@@ -1528,7 +1629,9 @@ static void drawCanvas(ImVec2 avail) {
                     // end of the frame, so within a frame there is exactly one
                     // current document. The one-frame lag is invisible at 60 fps
                     // and the bar's own rectangle cannot be known any earlier.
-                    if (best != pos) app.pendingSelect = fr[best];
+                    // ...and a drag on the bar is the user taking the frame,
+                    // so it stops a playing stack (#334) - scrubTake does both
+                    scrubTake(best != pos ? fr[best] : -1);
                 }
                 // The keys named here are the ones that work HERE. It used to
                 // say ". and ," - those step the Browse panel's preview, and

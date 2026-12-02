@@ -2812,6 +2812,7 @@ static std::string picDecodeAll(const std::string& path, const std::vector<uint8
     const std::string label = baseName(path);
     for (const auto& img : imgs) if (!img.member.empty()) out.named = true;
     out.frames = (int)imgs.size();
+    out.fps = imgs.empty() ? 0.0 : imgs[0].fps;
     out.docs.resize(imgs.size());
     out.errs.resize(imgs.size());
     out.members.resize(imgs.size());
@@ -2915,6 +2916,7 @@ static std::string loadImageFile(const std::string& path, const std::string& onl
     App::SeqInfo info;
     info.id = app.nextSeqId++;
     info.name = label + "  (" + std::to_string(nPic) + " frames)";
+    info.sourceFps = dec->fps;       // the file's own rate, the playback default (#334)
     app.seqs.push_back(info);
     auto head = std::move(dec->docs[0]);
     head->seqId = info.id;

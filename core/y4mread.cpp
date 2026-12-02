@@ -41,6 +41,7 @@ struct Info {
     char ilace = '?';
     bool hasChroma = false;
     std::string cspace = "420", range, hdr;
+    double fps = 0;                           // F<num>:<den>; 0 = not declared
 };
 
 // Plane sizes from the C tag. Returns "" on success, else a reason that NAMES
@@ -109,7 +110,16 @@ bool y4mDecode(const uint8_t* p, size_t n, std::vector<Image>& out, std::string&
                 case 'I': I.ilace = v[0]; break;
                 case 'C': I.cspace = v; break;
                 case 'X': if (v.compare(0, 11, "COLORRANGE=") == 0) I.range = v.substr(11); break;
-                default: break;                      // F (rate), A (aspect): not pixels
+                // F (rate) is not a pixel fact, but it is the rate the file
+                // wants to be PLAYED at (#334). A malformed or non-positive
+                // ratio declares nothing rather than something invented.
+                case 'F': {
+                    long long num = 0, den = 0;
+                    if (sscanf(v.c_str(), "%lld:%lld", &num, &den) == 2 && num > 0 && den > 0)
+                        I.fps = (double)num / (double)den;
+                    break;
+                }
+                default: break;                      // A (aspect): not pixels
             }
         }
     }
@@ -188,6 +198,7 @@ bool y4mDecode(const uint8_t* p, size_t n, std::vector<Image>& out, std::string&
             for (size_t i = 0; i < img.data.size(); i++)   // y4m is little-endian
                 img.data[i] = (float)((uint32_t)luma[2 * i] | ((uint32_t)luma[2 * i + 1] << 8));
         img.note = baseNote;
+        img.fps = I.fps;
         out.push_back(std::move(img));
         off = q + I.frameBytes;
     }

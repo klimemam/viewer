@@ -1505,6 +1505,11 @@ viewer_selftest(rowcol-sigma NOGL --rowcol-sigma-selftest)
 # "computing..." until the answer for the SAME region lands. NOGL and
 # fixture-free for rowcol-sigma's reasons.
 viewer_selftest(projframe   NOGL --projframe-selftest)
+# A stack plays like a video (issue #334): the play / pause / backward state
+# machine against an injected clock, the Space key beside the blink toggle,
+# B's follow-frame, a remote frame waited for, and y4m's F through the session.
+# It writes its own y4m fixtures into the per-test TMP, so NOGL and no fixture.
+viewer_selftest(playback    NOGL --playback-selftest)
 # A column of numbers lines up on its decimal point (issue #313): the pure
 # layout and the column's decimals with their hysteresis, against a glyph-width
 # table written out in the test - no font, no window, so NOGL.

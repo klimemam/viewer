@@ -373,6 +373,12 @@ static void writeSessionTo(std::ostream& f, SessionReport* repOut = nullptr) {
                     f << "seqaxisunit " << ax.unit << "\n";
                     f << "seqaxisname " << ax.name << "\n";
                 }
+                // Playback rate and loop (#334): "seqplay <fps> <loop>", fps 0 =
+                // not chosen (the file's rate, else 30, decides again on open).
+                // Written only when one of them is not the default, so a
+                // session that never touched playback reads as it always did.
+                if (sqi->playFps > 0 || !sqi->playLoop)
+                    f << "seqplay " << fmtExact(sqi->playFps) << " " << (sqi->playLoop ? 1 : 0) << "\n";
             }
         } else {
             // A stack whose sibling rescan is still QUEUED has no SeqInfo yet
@@ -4026,6 +4032,22 @@ static std::string loadSession(const std::string& path,
                 // silently, for every renamed folder stack).
                 for (auto it = app.seqRestore.rbegin(); it != app.seqRestore.rend(); ++it)
                     if (it->uid == cur()->uid) { it->name = nm; break; }
+            }
+        }
+        // Playback rate and loop (#334), riding the image line exactly as
+        // seqname does. A rate that is not positive and finite is "not chosen".
+        else if (key == "seqplay") {
+            double fps = 0; int loop = 1;
+            if (!(ls >> fps) || !(fps > 0) || !std::isfinite(fps) || fps > 1000) fps = 0;
+            if (!(ls >> loop)) loop = 1;
+            if (!lastImageOk || !cur()) continue;
+            if (cur()->seqId != 0) {
+                if (App::SeqInfo* si2 = seqInfo(cur()->seqId)) {
+                    si2->playFps = fps; si2->playLoop = loop != 0;
+                }
+            } else {
+                for (auto it = app.seqRestore.rbegin(); it != app.seqRestore.rend(); ++it)
+                    if (it->uid == cur()->uid) { it->playFps = fps; it->playLoop = loop != 0; break; }
             }
         }
         // The per-frame x axis, three additive keys riding the image line above

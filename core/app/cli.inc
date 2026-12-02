@@ -74,6 +74,8 @@ static bool g_sshFailSelftest = false;     // --sshfail-selftest: an ssh that fa
                                            // says so, and why (#324)
 static std::string g_twowinSelftest;       // --twowin-selftest <dir>: a second window on
                                            // the same host loads the stack (#330)
+static bool g_playbackSelftest = false;    // --playback-selftest: a stack plays like
+                                           // a video, on an injected clock (#334)
 static bool g_projFrameSelftest = false;   // --projframe-selftest: the Projection
                                            // frame statistics are over every pixel,
                                            // on a worker, keyed (issue #283)
@@ -794,6 +796,8 @@ static void printUsage() {
         "  --projframe-selftest        the Projection frame statistics: every pixel\n"
         "                              of the region, on a worker above the sample\n"
         "                              cap, never the previous region's number (#283)\n"
+        "  --playback-selftest         a stack plays like a video on an injected clock:\n"
+        "                              rate kept, never a frame skipped, Space (#334)\n"
         "  --rowcol-sigma-selftest     the four implementations of 'sigma of the\n"
         "                              row / column means' on one analytic fixture:\n"
         "                              each against its own definition, and the\n"
@@ -1073,6 +1077,8 @@ static void parseCli(int argc, char** argv) {
             g_sshFailSelftest = true;              // handled in main()
         } else if (a == "--twowin-selftest") {
             g_twowinSelftest = next();             // handled in main()
+        } else if (a == "--playback-selftest") {
+            g_playbackSelftest = true;             // handled in main()
         } else if (a == "--projframe-selftest") {
             g_projFrameSelftest = true;            // handled in main()
         } else if (a == "--rowcol-sigma-selftest") {
