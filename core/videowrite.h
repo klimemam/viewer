@@ -64,6 +64,9 @@ std::unique_ptr<VideoSink> openFfv1(const std::string& utf8Path, int w, int h,
 // changes PATH to assert the absent branch, and a user may install ffmpeg
 // while the viewer is open.
 std::string ffmpegPath();
+// ...the same search for any program: ffprobe beside ffmpeg (#335) is found
+// the way ffmpeg is, so "which one is on PATH" cannot have two answers.
+std::string programOnPath(const char* name);
 
 // "" when `n` frames of w*h fit AVI 1.0; the refusal otherwise. Named,
 // reasoned, and with the way out attached - the shape every refusal in this

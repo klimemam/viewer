@@ -3,6 +3,10 @@
 static ImageDoc* cur() { return app.current >= 0 && app.current < (int)app.images.size() ? app.images[app.current].get() : nullptr; }
 
 static void promotePreview(ImageDoc* d);   // fwd: preview -> registered open
+// A video stack's frame holds pixels only while it is near the one on screen
+// (#335); this gives it them. No-op for every other document. core/app/video_stack.inc.
+static bool videoEnsure(ImageDoc* d);      // fwd
+static bool isVideoFrame(const ImageDoc* d);   // fwd: a frame of such a stack
 
 // Set by resolveB when follow-frame is on, both sides are stacks, and B has no
 // frame carrying A's number - B is then the LAST latched frame, which is not
@@ -1872,6 +1876,16 @@ static DisplayMap displayMapOf(const ImageDoc& im, const ViewSides* v = nullptr)
 static void renderDocRGBA(ImageDoc& im, std::vector<uint8_t>& rgba,
                           const ViewSides* v = nullptr) {
     rgba.resize((size_t)im.w * im.h * 4);
+    // A frame with a shape and no pixels - a video stack's frame that is not
+    // decoded at this instant (#335) - draws as the canvas grey rather than
+    // reading past an empty buffer. It is on screen for at most the frame
+    // between a step and its decode.
+    if (im.px().size() < (size_t)im.w * im.h * im.ch) {
+        for (size_t p = 0; p < rgba.size(); p += 4) {
+            rgba[p] = rgba[p + 1] = rgba[p + 2] = 40; rgba[p + 3] = 255;
+        }
+        return;
+    }
     const DisplayMap M = displayMapOf(im, v);
     const float ib = M.black;
     const uint8_t* lut = M.colormap;

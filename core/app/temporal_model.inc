@@ -112,6 +112,7 @@ static void recomputeTemporalIfNeeded(const ImageDoc* im, App::TemporalState& T)
     for (int fi : f) {
         const ImageDoc& fr = *app.images[fi];
         if (fr.w != im->w || fr.h != im->h || fr.ch != im->ch) continue;   // dims changed
+        if (fr.px().empty()) continue;   // a video frame not decoded right now (#335)
         double s = 0, s2 = 0;
         size_t n = 0;
         for (size_t k = 0; k < offs.size(); k++) {

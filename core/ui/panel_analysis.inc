@@ -81,6 +81,9 @@ static std::string buildAnalysisTsv() {
     // path (#46), which the status line only shows on hover but a pasted
     // document has room to cite outright
     std::string tsv = "# " + ana.prov + "\n";
+    // #335: an analyzer run on decoded video says so in what it pastes.
+    if (std::string pn = exportProvenanceNote("A", cur()); !pn.empty())
+        tsv += "# " + pn + "\n";
     if (!ana.provDll.empty())
         tsv += "# plugin: " + analyzerCitation(ana.provVer, ana.provDll) + "\n";
     tsv += "metric\tunit";
@@ -97,6 +100,7 @@ static std::string buildAnalysisTsv() {
 
 static void drawPanelAnalysis() {
     ImageDoc* im = cur();
+    drawDecodedVideoBanner();   // values that are not DN say so first (#335)
     if (im && !plugin_host::analyzers().empty()) {
         const auto& anas = plugin_host::analyzers();
         app.anaSel = std::clamp(app.anaSel, 0, (int)anas.size() - 1);

@@ -829,6 +829,10 @@ bool viewerReadsName(const std::string& n) {
     // and nowhere else - what Browse greys out has to match what happens if
     // you go around it.
     if (isLoadableName(n)) return true;              // both own doors + the table
+    // A video file, while ffmpeg and ffprobe are on PATH (#335). Here and NOT
+    // in isLoadableName: that one is also Open Folder's "bundle it into a
+    // stack", and a folder of clips is not one stack.
+    if (videoread::isVideoName(n) && videoToolsHere()) return true;
     return extIsOneOf(n, { ".vsession" });
 }
 
@@ -874,7 +878,7 @@ std::string peerRefusalFor(const std::string& n) { return imagefile::peerRefusal
 // only the second one answers the question the operator actually has.
 std::string viewerRefusalFor(const std::string& n) {
     if (viewerReadsName(n)) return {};
-    std::string vid = imagefile::videoRefusal(n);
+    std::string vid = videoLocalRefusal(n);
     if (!vid.empty()) return vid;
     // The list it prints is File > Open's first filter: the pictures plus the
     // session door (openFileDialogSpec). A refusal that names a set the operator

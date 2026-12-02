@@ -438,7 +438,9 @@ private:
 
 uint32_t aviFrameBytes(int w, int h) { return aviStride(w) * (uint32_t)h; }
 
-std::string ffmpegPath() {
+std::string ffmpegPath() { return programOnPath("ffmpeg"); }
+
+std::string programOnPath(const char* name) {
     const char* pathEnv = getenv("PATH");
     if (!pathEnv || !*pathEnv) return {};
 #if defined(_WIN32)
@@ -461,7 +463,7 @@ std::string ffmpegPath() {
             dir = dir.substr(1, dir.size() - 2);
         for (const char* ext : EXTS) {
             std::error_code ec;
-            std::filesystem::path cand = fsPath(dir) / ("ffmpeg" + std::string(ext));
+            std::filesystem::path cand = fsPath(dir) / (std::string(name) + ext);
             if (std::filesystem::is_regular_file(cand, ec)) return cand.u8string();
         }
     }

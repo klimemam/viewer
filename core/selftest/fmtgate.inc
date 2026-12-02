@@ -120,6 +120,7 @@
         // that belongs to the link. Before #111 the local door produced exactly
         // that peer sentence, which is what makes this assert red at base.
         {
+            VideoToolsAbsentForTest videoGone;   // the refusal, on any runner (#335)
             app.toast.clear();
             const bool inList = listed("capture.mp4");
             const bool opened = openRemote("local://" + B.dir + "/capture.mp4", false, 0);
@@ -172,6 +173,7 @@
             // ...and the local half of the same pair, on the file no reader here
             // takes: dim locally too, with the video refusal rather than a
             // sentence about a peer that is not involved.
+            VideoToolsAbsentForTest videoGone;   // the refusal, on any runner (#335)
             const std::string lw = rbRowWhyNot("", "capture.mp4");
             fprintf(stderr, "fmtgateselftest:   local reason for capture.mp4: \"%s\"\n",
                     lw.c_str());

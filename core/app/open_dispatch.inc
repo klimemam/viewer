@@ -5534,6 +5534,19 @@ static void openLocalLand(const std::string& path, int kind, int npyRead,
         else { toast("loaded " + baseName(path)); maybeOfferSequence(app.current); }
         return;
     }
+    if (kind == OK_Video) {
+        // A video file (#335). The refusal shape is every door's: the reason,
+        // then the Reader panel raised on the file.
+        const std::string err = videoOpenLand(path, pre);
+        if (!err.empty()) { toast(baseName(path) + ": " + err, true); openReaderPicker(path, err); }
+        else {
+            const ImageDoc* c = cur();
+            const std::string& pv = docProvenance(c);
+            toast("loaded " + baseName(path) + (pv.empty() ? std::string("  (lossless: values as stored)")
+                                                            : "  -  " + pv));
+        }
+        return;
+    }
     if (kind == OK_Npz) {
         // loadNpz says what it did (or raises the member picker, which says it
         // after): a blanket "loaded x.npz" over a dialog would be a lie about
@@ -5569,6 +5582,16 @@ static void openJobWorker(App::OpenJob* j) {
     pre.stat.path = j->path;
     statSourceFile(pre.stat);
     j->bytes.store(pre.stat.fsize);
+    // A VIDEO is never read into memory (#335): ffprobe reads its index and
+    // ffmpeg decodes frame 0, both as child processes, and the landing builds
+    // the stack from that. No byte read, so straight to the decoding phase.
+    if (j->kind == OK_Video) {
+        j->phase.store(App::OpenJob::PhDecoding);
+        std::string derr = videoOpenPrepare(j->path, pre, &j->cancel);
+        if (!derr.empty() && derr != "stopped") j->err = derr;
+        j->done.store(true);
+        return;
+    }
     // Between the phases, never inside one (the design's promise: "it stops as
     // soon as the phase it is on is finished"). A cancelled job lands nothing,
     // which pumpOpenJob guarantees structurally rather than by being careful.
@@ -5907,6 +5930,11 @@ static void openPath(const std::string& path) {
         openLocalFile(path, OK_Picture);
     } else if (std::filesystem::is_directory(pathFromUtf8(path))) {
         openFolder(path);                     // dropping a folder loads every stack below it
+    } else if (videoread::isVideoName(path) && videoToolsHere()) {
+        // A video file, and ffmpeg + ffprobe are on PATH (#335): one stack,
+        // decoded by them as external processes. Off this thread like every
+        // other local open - ffprobe reads the whole index.
+        openLocalFile(path, OK_Video);
     } else if (!imagefile::videoRefusal(path).empty()) {
         // A codec-bearing video container. Refused BY NAME, with the measured
         // reason and the conversion that would be honest - and refused HERE,
@@ -5918,8 +5946,11 @@ static void openPath(const std::string& path) {
         // short of it is that the table decides by BYTES and answers "what
         // would it take to read this", and these are refused by NAME for a
         // reason that no library would change.
-        toast(baseName(path) + ": " + imagefile::videoRefusal(path), true);
-        openReaderPicker(path, imagefile::videoRefusal(path));
+        //
+        // Since #335 the sentence also says what WOULD open it here: the
+        // ffmpeg and ffprobe this machine's PATH does not have.
+        toast(baseName(path) + ": " + videoLocalRefusal(path), true);
+        openReaderPicker(path, videoLocalRefusal(path));
     } else {
         // Headerless. This session's binding first (#166): a byte count the
         // user has already answered for opens with that answer and says which

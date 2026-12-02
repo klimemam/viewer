@@ -802,8 +802,9 @@ static std::string buildTemporalExport(char delim) {
         snprintf(b, sizeof b, "%s: %s%s%s  |  path: %s", s.letter.c_str(),
                  abDocLabel(d).c_str(), avgIsStale(d) ? " (stale)" : "",
                  seqReloadMark(d->seqId),
-                 d->src->path.empty() ? "-" : d->src->path.c_str());
+                 docFileCited(d).empty() ? "-" : docFileCited(d).c_str());
         doc.comment(b);
+        if (std::string pn = exportProvenanceNote(s.letter, d); !pn.empty()) doc.comment(pn);
         // A computed frame's provenance is its note - there is no path to
         // cite, and the note carries the recipe, the count, WHEN it was
         // computed, and any generation statement. The export is the report's
@@ -2170,6 +2171,7 @@ static void drawPanelTemporal() {
     if (app.srvTemporal.seqId == -2) { drawBrowseTemporal(); return; }
     ImageDoc* im = cur();
     if (!im) { ImGui::TextDisabled("no image"); return; }
+    drawDecodedVideoBanner();   // values that are not DN say so first (#335)
     // Compare on: the A|B|delta|delta% table and the shared chart. A side that
     // is not a stack still gets its column and its line under the chart, saying
     // exactly that - INCLUDING A. Handing this branch only stacks is how a

@@ -76,6 +76,28 @@ jobs:
           # too and used to install them itself, halfway down the job.)
           sudo apt-get install -y xorg-dev libgl1-mesa-dev libwayland-dev libxkbcommon-dev \
                                   wayland-protocols xvfb libgl1-mesa-dri
+      # ffmpeg + ffprobe, as PROGRAMS on PATH - never linked (#335, and
+      # docs/features/media/video-support.md §4 is why). --vread-selftest makes
+      # an H.264 and an FFV1 clip with them and reads both back as stacks, and
+      # --video-selftest's V5 writes and probes an FFV1 file. Both tests run
+      # without it too - the stand-in ffmpeg covers every "which frame" claim,
+      # and the absent case is forced - and SAY on stderr that the real-codec
+      # half was skipped, so a failed install here costs coverage, not the job.
+      - name: Install ffmpeg (video files read as stacks, #335)
+        continue-on-error: true
+        shell: bash
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+            echo "already on PATH: $(command -v ffmpeg)"
+          else
+            case "$RUNNER_OS" in
+              Linux)   sudo apt-get install -y --no-install-recommends ffmpeg ;;
+              macOS)   HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ffmpeg ;;
+              Windows) choco install ffmpeg -y --no-progress ;;
+            esac
+          fi
+          ffmpeg -hide_banner -version | head -n 1 || true
+          ffprobe -hide_banner -version | head -n 1 || true
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build

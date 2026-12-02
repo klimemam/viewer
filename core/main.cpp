@@ -139,6 +139,10 @@ static void settingsResyncGuiSnapshot();
 #include "app/settings.inc"
 
 #include "app/sequence.inc"
+// A video file as one stack (#335): its frame documents, the decoder behind
+// them and the residency of their pixels. After sequence.inc for seqMemBudget
+// and selectImage's neighbours; before open_dispatch.inc, which lands it.
+#include "app/video_stack.inc"
 
 // A whole STACK out as a lossless video (issue #253), at the levels on screen.
 // Here rather than beside saveViewPng in export.inc because the subject is a
@@ -324,6 +328,12 @@ static std::string statusBarText() {
         snprintf(st + used, 512 - used, "%s", hover.c_str());
     }
     return st;
+}
+
+// The status bar's amber mark for a decoded-video frame (#335), "" otherwise.
+// Its own function so --vread-selftest reads what the bar draws.
+static std::string statusBarVideoMark() {
+    return docProvenance(cur()).empty() ? std::string() : "|  decoded video - not DN";
 }
 
 // ---------------------------------------------------------------- UI
@@ -916,6 +926,11 @@ static void migrateLayoutIni(const std::string& iniPath) {
 // saveViewPng, selectImage - exists by now.
 #include "selftest/video.inc"
 
+// ...and the other direction: a video FILE read as one stack (#335). A
+// function for video.inc's reason; it drives openPath, selectImage and the
+// panels' own text builders, all of which exist by now.
+#include "selftest/vread.inc"
+
 // The open WORKER (#232 stage 2). Beside video for the same reason: a function,
 // its own fixtures, and everything it drives - openPath, pumpOpenJob,
 // openJobPhase, closeAll, the source registry - exists by now.
@@ -927,6 +942,11 @@ int main(int argc, char** argv) {
     // what its host name says and exits with that status.
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--fake-ssh")) return remote::runFakeSsh(argc, argv);
+    // ...and --vread-selftest's stand-ins for ffprobe / ffmpeg (#335), for the
+    // same reason: not this program, a tool with a fixed script.
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--fake-ffmpeg") || !strcmp(argv[i], "--fake-ffprobe"))
+            return videoread::runFake(argc, argv);
 #if defined(_WIN32)
     {
         // --serve is the exception: its stdin/stdout are the protocol, and it is
@@ -1675,6 +1695,7 @@ int main(int argc, char** argv) {
     // this test interrogates the very atlas the user would be looking at.
     if (g_cjkFontSelftest) return cjkFontSelftest();
     if (g_videoSelftest) return videoSelftest();
+    if (g_vreadSelftest) return vreadSelftest();
 
     // The open worker (#232 stage 2): openPath returns with nothing read, the
     // loop runs while the reading happens, pumping lands what the synchronous
@@ -2378,6 +2399,13 @@ static bool g_watchSuppressed = false;
                 ImGui::PopID();
             }
             ImGui::TextUnformatted(st.c_str());
+            // Decoded video (#335): the values the bar just quoted are not DN,
+            // and the bar says so where they are, in the house amber.
+            if (const std::string vm = statusBarVideoMark(); !vm.empty()) {
+                ImGui::SameLine();
+                ImGui::TextColored(AB_AMBER, "%s", vm.c_str());
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", docProvenance(cur()).c_str());
+            }
             // compare is a persistent state: a toast that expires is not enough
             if (app.compareMode != App::CmpOff) {
                 ImageDoc* b = cmpB();
@@ -2861,6 +2889,7 @@ static bool g_watchSuppressed = false;
         pumpFolderScan();             // ...and the LOCAL walk, when it has finished
         pumpWatch();                  // source files that moved on disk (項目20)
         pumpVideoExport();            // ONE frame of the stack-to-video job (#253)
+        pumpVideoStacks();            // the video frames on screen hold pixels (#335)
         // --compare, deferred until the files (and their background-loaded frames)
         // are actually here. B is the first doc from a DIFFERENT source file, so a
         // stack on the command line does not end up compared against itself.

@@ -134,6 +134,9 @@ static std::vector<FilesStackRowProbe> g_filesStackRowProbe;
 // ...and the last row's tooltip text, set by rowWithMeta as it builds one. The
 // stack row reads it back into its own probe entry (review P3-19).
 static std::string g_filesRowTipProbe;
+// The amber token a row of DECODED video wears (#335); its tooltip leads with
+// the whole provenance sentence (docProvenance, core/app/video_stack.inc).
+static const char* FILES_VIDEO_TOKEN = "decoded video";
 // ...and the panel's BUSY row while a reload is in flight ("reloading <stack>:
 // 3 / 12 - 1.2 s"), recorded where it is drawn for the same reason. "" = no
 // reload was running on the last draw, which is itself what V29 asserts once
@@ -1663,6 +1666,13 @@ static void drawFileList() {
                      d.dtype.c_str(), extra ? extra : "");
             float avail = ImGui::GetContentRegionAvail().x;
             float metaW = ImGui::CalcTextSize(meta).x;
+            // A frame of DECODED video (#335): an amber token leads the meta
+            // strip, painted like the strip is (the row stays the last item),
+            // and the tooltip opens with the sentence it is short for.
+            const std::string& pv = docProvenance(&d);
+            const std::string vtok = pv.empty() ? std::string() : std::string(FILES_VIDEO_TOKEN) + "  ";
+            const float vtokW = vtok.empty() ? 0.0f : ImGui::CalcTextSize(vtok.c_str()).x;
+            metaW += vtokW;
             // The row is ONE item spanning the full width, and the metadata is
             // painted onto it rather than being a second item. It used to be a
             // name-width Selectable followed by a TextDisabled, which made the
@@ -1700,9 +1710,12 @@ static void drawFileList() {
             }
             if (room) {   // draw-list, not an item: the row must stay the last item
                 ImVec2 m = ImGui::GetItemRectMin();
+                const float ty = m.y + (ImGui::GetItemRectSize().y - ImGui::GetTextLineHeight()) * 0.5f;
+                if (!vtok.empty())
+                    ImGui::GetWindowDrawList()->AddText(ImVec2(m.x + avail - metaW, ty), AB_AMBER32,
+                                                        vtok.c_str());
                 ImGui::GetWindowDrawList()->AddText(
-                    ImVec2(m.x + avail - metaW, m.y + (ImGui::GetItemRectSize().y -
-                                                       ImGui::GetTextLineHeight()) * 0.5f),
+                    ImVec2(m.x + avail - metaW + vtokW, ty),
                     ImGui::GetColorU32(ImGuiCol_TextDisabled), meta);
             }
             // A COMPUTED frame has no path, so this tooltip led with a blank
@@ -1819,6 +1832,7 @@ static void drawFileList() {
                     }
                     if (!ud.empty()) tip += "\n\n" + ud;
                 }
+                if (!pv.empty()) tip = pv + "\n" + tip;
                 g_filesRowTipProbe = tip;      // the value, not a second derivation
                 if (hov) ImGui::SetTooltip("%s", tip.c_str());
             }

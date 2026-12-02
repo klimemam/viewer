@@ -611,6 +611,158 @@ bool runSshScript(const std::string& host, int port, const std::string& script,
     return runSshCommand(host, port, "sh", script + "\n", output, err, timeoutSec, abort, run);
 }
 
+// ---------------------------------------------------------------- Child (#335)
+Child::Child() {}
+Child::~Child() { stop(); delete p_; }
+
+bool Child::started() const {
+#if defined(_WIN32)
+    return p_ && p_->proc;
+#else
+    return p_ && p_->pid > 0;
+#endif
+}
+
+bool Child::start(const std::vector<std::string>& argv, std::string& err) {
+    stop();
+    errText_.clear();
+    if (!p_) p_ = new Pipe();
+    *p_ = Pipe{};
+    if (!spawn(*p_, argv, err, nullptr, /*keepStderr=*/true)) return false;
+    closeWriteEnd(*p_);                   // stdin: EOF at once, nothing to read
+    outOpen_ = errOpen_ = true;
+    return true;
+}
+
+// One turn of the two-pipe loop: move whatever is waiting on stderr into
+// errText_ and whatever is waiting on stdout into buf[have..n). Returns false
+// when there is nothing left to wait for (stdout closed, abort, idle).
+bool Child::pump(void* buf, size_t n, size_t& have) {
+    uint8_t* q = (uint8_t*)buf;
+    double deadline = idle_ > 0 ? nowSeconds() + idle_ : 0;
+    int quiet = 0;
+    char eb[4096];
+    auto keepErr = [&](const char* s, size_t k) {
+        errText_.append(s, k);
+        if (errText_.size() > 2 * kChildStderrCap)
+            errText_.erase(0, errText_.size() - kChildStderrCap);
+    };
+    while (have < n && outOpen_) {
+        if (abort_ && abort_->load()) return false;
+        if (deadline > 0 && nowSeconds() > deadline) return false;
+        bool moved = false;
+#if defined(_WIN32)
+        if (errOpen_) {
+            DWORD avail = 0;
+            if (!PeekNamedPipe(p_->errR, nullptr, 0, nullptr, &avail, nullptr)) errOpen_ = false;
+            else if (avail) {
+                DWORD got = 0;
+                if (ReadFile(p_->errR, eb, (DWORD)std::min<size_t>(avail, sizeof eb), &got, nullptr) && got) {
+                    keepErr(eb, got); moved = true;
+                } else errOpen_ = false;
+            }
+        }
+        DWORD avail = 0;
+        if (!PeekNamedPipe(p_->outR, nullptr, 0, nullptr, &avail, nullptr)) { outOpen_ = false; break; }
+        if (avail) {
+            DWORD got = 0;
+            if (!ReadFile(p_->outR, q + have, (DWORD)std::min<size_t>({ (size_t)avail, n - have, (size_t)1 << 20 }),
+                          &got, nullptr) || !got) { outOpen_ = false; break; }
+            have += got; moved = true;
+        }
+        if (moved) { quiet = 0; if (deadline > 0) deadline = nowSeconds() + idle_; continue; }
+        // Nothing waiting on either pipe. A decoder writes a frame every few
+        // milliseconds, and Sleep(1) can be a whole 15.6 ms scheduler tick on
+        // Windows - so yield first and sleep only once it has stayed quiet.
+        if (++quiet < 200) SwitchToThread(); else Sleep(1);
+#else
+        struct pollfd pf[2];
+        bool isErr[2];
+        int k = 0;
+        pf[k] = { p_->outR, POLLIN, 0 }; isErr[k++] = false;
+        if (errOpen_) { pf[k] = { p_->errR, POLLIN, 0 }; isErr[k++] = true; }
+        int pr = poll(pf, (nfds_t)k, 50);
+        if (pr == 0) continue;
+        if (pr < 0) { if (errno == EINTR) continue; return false; }
+        for (int i = 0; i < k; i++) {
+            if (!pf[i].revents) continue;
+            if (isErr[i]) {
+                ssize_t got = read(p_->errR, eb, sizeof eb);
+                if (got <= 0) { if (got < 0 && errno == EINTR) continue; errOpen_ = false; }
+                else { keepErr(eb, (size_t)got); moved = true; }
+            } else {
+                ssize_t got = read(p_->outR, q + have, std::min<size_t>(n - have, (size_t)1 << 20));
+                if (got <= 0) { if (got < 0 && errno == EINTR) continue; outOpen_ = false; }
+                else { have += (size_t)got; moved = true; }
+            }
+        }
+        if (moved && deadline > 0) deadline = nowSeconds() + idle_;
+#endif
+    }
+    (void)quiet;
+    return have >= n;
+}
+
+bool Child::readExact(void* buf, size_t n, size_t* got) {
+    size_t have = 0;
+    const bool ok = p_ && pump(buf, n, have);
+    if (got) *got = have;
+    return ok;
+}
+
+bool Child::readAll(std::string& out, size_t cap) {
+    out.clear();
+    if (!p_) return false;
+    char b[8192];
+    while (outOpen_) {
+        size_t have = 0;
+        pump(b, sizeof b, have);
+        out.append(b, have);
+        if (out.size() > cap) return false;
+        if (abort_ && abort_->load()) return false;
+        if (have < sizeof b && outOpen_) return false;   // idle timeout
+    }
+    // stdout is closed; whatever the child still has to say on stderr
+    // arrives before it exits, so take that too (bounded: it is exiting).
+    const double until = nowSeconds() + 2.0;
+    while (errOpen_ && nowSeconds() < until) {
+#if defined(_WIN32)
+        DWORD avail = 0;
+        if (!PeekNamedPipe(p_->errR, nullptr, 0, nullptr, &avail, nullptr)) { errOpen_ = false; break; }
+        if (!avail) { Sleep(1); continue; }
+        DWORD g = 0;
+        if (!ReadFile(p_->errR, b, (DWORD)std::min<size_t>(avail, sizeof b), &g, nullptr) || !g) { errOpen_ = false; break; }
+        errText_.append(b, g);
+#else
+        struct pollfd pf { p_->errR, POLLIN, 0 };
+        int pr = poll(&pf, 1, 50);
+        if (pr <= 0) { if (pr < 0 && errno != EINTR) break; continue; }
+        ssize_t g = read(p_->errR, b, sizeof b);
+        if (g <= 0) { errOpen_ = false; break; }
+        errText_.append(b, (size_t)g);
+#endif
+    }
+    if (errText_.size() > kChildStderrCap) errText_.erase(0, errText_.size() - kChildStderrCap);
+    return true;
+}
+
+int Child::wait(double timeoutSec) {
+    if (!p_) return -1;
+    return pipeWaitExit(*p_, nowSeconds() + timeoutSec, abort_);
+}
+
+void Child::stop() {
+    if (!p_) return;
+    // pipeClose terminates first and then reaps - the order that leaves no
+    // zombie behind (see its own note) - and closes every end we hold, so a
+    // child blocked writing a frame nobody will read is released too.
+#if defined(_WIN32)
+    if (p_->proc) TerminateProcess(p_->proc, 1);   // do not wait out its 2 s grace
+#endif
+    pipeClose(*p_);
+    outOpen_ = errOpen_ = false;
+}
+
 // ---------------------------------------------------------------- the fake ssh
 // --sshfail-selftest's stand-in for ssh. The HOST picks the outcome, so a test
 // names a scenario the way a user names a server:

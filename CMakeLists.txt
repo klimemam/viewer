@@ -448,6 +448,12 @@ add_executable(viewer core/main.cpp core/plugin_host.cpp core/ui_theme.cpp
                       # on its own. Not on viewer-serve's list: a peer answers
                       # pixel requests and writes no files.
                       core/videowrite.cpp
+                      # ...and the one that READS a video file through the
+                      # ffprobe / ffmpeg on PATH (#335). Same reasons: no App,
+                      # no ImGui, processes and bytes. Not on viewer-serve's
+                      # list either - a peer decoding video with ffmpeg is
+                      # outside #335 (its ruling 5).
+                      core/videoread.cpp
                       core/browse/nav.cpp core/browse/panel.cpp
                       ${miniz_SOURCE_DIR}/miniz.c)
 # The commit this binary was built from, refreshed on every build (a
@@ -1359,6 +1365,12 @@ viewer_selftest(cjkfont     NOGL --cjkfont-selftest)
 # the same thing on every machine - it means MORE where ffmpeg is installed -
 # and it can never mean less.
 viewer_selftest(video       NOGL --video-selftest)
+# A video FILE read as one stack (#335). Like video above, it does not mean the
+# same thing on every machine and never means less: the stand-in ffmpeg
+# (`viewer --fake-ffmpeg`) drives every claim about which frame arrives on all
+# three runners, and where the real ffmpeg + ffprobe are on PATH (CI installs
+# them) an H.264 and an FFV1 clip are made and read back as well.
+viewer_selftest(vread       NOGL --vread-selftest)
 # The OPEN WORKER (issue #232 stage 2): the ordinary open of a .npy, a .npz or a
 # picture file no longer reads or decodes the pixels on the UI thread. What a
 # headless test can hold down is the STRUCTURE of that - openPath returns with

@@ -4,6 +4,14 @@
 > 8〜16 bit 輝度プレーンを 1 ファイル = 1 stack として読む。他の動画コンテナは、
 > 画素値が測定値でなくなる理由と y4m への変換コマンドを示して拒否する。
 >
+> **2026-12 から、他の動画コンテナも開く(#335、§6.1)。** libavcodec は今も
+> リンクしない —— PATH 上の `ffmpeg` / `ffprobe` を外部プロセスとして呼び、
+> 1 ファイル = 1 stack として**見るだけ**で開く。lossy な codec の値は
+> `decoded video (<codec>, <pix_fmt>) — display-referred, not DN` と琥珀で
+> 名乗り、可逆の codec(FFV1 など)は測定値として読む。ffmpeg が無ければ今までの
+> 拒否に「PATH に置けば見るだけで開ける」が付く。手順は
+> [manual.md 2.3c](../../guides/manual.md)。
+>
 > **書き出しは 2026-09 から可能(#253)。** stack を **lossless 動画**として
 > 出す: `ffmpeg` が PATH にあれば **FFV1/MKV**、無ければ**無圧縮 RGB24 AVI** を
 > 自前で書く(`core/videowrite.cpp`、依存ゼロ)。**入力の立場は何も変わって
@@ -306,6 +314,11 @@ Windows が問題で、しかもこの repo の**主用途 OS が Windows** で�
     Convert the frames you want to measure, then open the .y4m:
         ffmpeg -i "<file>" -pix_fmt gray16le -strict -1 out.y4m
 
+**2026-12 から(#335、§6.1)**、この拒否が出るのは `ffmpeg` / `ffprobe` が PATH に
+**無い**ときだけで、文は「それを PATH に置けば見るだけで開ける」を先に言い、
+測定値として扱いたいときの y4m 変換を後に置く。peer 越しの動画は「このマシンに
+コピーすれば開ける」を言う(`imagefile::VideoDoor`)。
+
 y4m 内部でも、正直に読めないものは拒否する:
 
 | 条件 | 理由 |
@@ -417,6 +430,55 @@ codec が要るような形式なら、この viewer に入る資格が無い。
 
 逆に、**8-bit lossy を測定パスに入れるために FFmpeg を採用することは、
 どの条件でも認められない。** §1-A / §1-B がその根拠。
+
+### 6.1 2026-12-02 の裁定 — 条件 3 が成立した(#335)
+
+ユーザの要望「動画ファイルのコマ送り、コマ戻し再生とか対応できる?」「今連続
+フレームで開けるから、これを動画ファイル対応してくれると嬉しい」は、上の
+**条件 3「見るだけ」の要求**そのものである。測定のためではなく、確認のために
+動画をスクラブしたい。だから**入れた**。ただし §4 の理由は1つも変わっていない
+ので、**libavcodec はリンクしない**:
+
+- **PATH 上の `ffmpeg` / `ffprobe` を外部プロセスとして呼ぶ**
+  (`core/videoread.cpp`)。書き出しの FFV1(§2.3d、`videowrite::ffmpegPath()`)
+  が既にやっている形で、子プロセスは #327 の spawn ロックを持つ**1本の** spawn
+  経路(`remote::Child`)から起動する。配布物は 1 バイトも増えず、LGPL の義務も
+  CI の 3 OS ビルドも変わらない。無いマシンでは今までどおり名指しで断り、
+  「ffmpeg を PATH に置けば見るだけで開ける」と「測るなら y4m」の 2 つの道を出す
+- **全フレームを常駐させない。** 順方向は 1 本の ffmpeg の stdout パイプから
+  続けて読み、ジャンプとコマ戻しは**正確な入力 seek**(`-ss` を `-i` の前、
+  手前のキーフレームから復号して目的のフレームまで捨てる)の新しいプロセスで
+  読む。コマ戻しは目的のフレームを末尾にした塊で読み、続くコマ戻しは塊から出す。
+  画素を持つのは画面のフレームの近くだけ(`core/app/video_stack.inc`)
+- **可逆の codec は測定値として読む**(§6 条件 1 の言う「可逆形式の実ファイル」
+  の扱い)。ffprobe の codec 名で表引きし(ffv1, huffyuv, ffvhuff, utvideo,
+  magicyuv, rawvideo, v210, v410, r210, png, qtrle)、グレーと YUV は
+  **輝度プレーンをそのまま**(`extractplanes=y` —— `-pix_fmt` の変換は
+  レンジ変換や尺度変換をするので使わない)、8bit RGB はそのまま。**ProRes は
+  表で lossy と明記**する(4444 XQ を含め量子化のある DCT codec)。知らない
+  codec は lossy として扱う —— 間違えた場合の害が「正確な値に琥珀の印が付く」
+  だけで済む向き
+
+そして条件 3 が前提にしていた「値が統計に流れない設計(view-only doc)」は、
+**「流れたら必ず名乗る」と読み替える**。統計パネルを動画の stack でだけ
+止めると、確認のためにヒストグラムや時間変化を見たい要求そのものを断ることに
+なり、しかも止めた理由は画面のどこにも残らない。代わりに:
+
+- lossy なフレームの `FrameSource::provenance` に1つの文を持たせる:
+  `decoded video (<codec>, <pix_fmt>) — display-referred, not DN`
+- その文を**琥珀色で**、Files の行・Inspector・status bar・Histogram の軸・
+  統計パネル(Histogram / Projection / Temporal / ROI / Analysis)の先頭に出し、
+  TSV の書き出しには `NOTE: side A: ...` の行として入れる。**値の横には必ず
+  この文がある**、が不変条件
+- §1-A / §1-B の結論(8bit lossy は測定に使えない)は変わらない。変わったのは
+  「見せない」から「見せて、何であるかを言う」への移行で、これは #111 が
+  Browse の淡色の行について下した「見せて理由を言う」と同じ判断である
+
+**範囲外(この裁定では入れない)**: peer 側で ffmpeg を使うこと(リモートの mp4
+は断り文に「このマシンにコピーすれば開ける」を足すだけ)、セッションへの保存、
+stack 全体の統計のための全フレーム走査(いまは画素を持つフレームだけで計算し、
+持たないフレームは「not resident」と数える)。手順は
+[manual.md §2.3c](../../guides/manual.md)。
 
 ---
 

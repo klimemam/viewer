@@ -470,8 +470,9 @@ static std::string buildRoiExport(char delim) {
         char b[512];
         snprintf(b, sizeof b, "%s: %s%s  |  path: %s", sd.letter.c_str(),
                  sd.label.c_str(), avgIsStale(d) ? " (stale)" : "",
-                 d->src->path.empty() ? "-" : d->src->path.c_str());
+                 docFileCited(d).empty() ? "-" : docFileCited(d).c_str());
         doc.comment(b);
+        if (std::string pn = exportProvenanceNote(sd.letter, d); !pn.empty()) doc.comment(pn);
         // a computed frame has no path to cite: its note carries the recipe,
         // the count and when it was computed, so the whole statement travels
         if (d->src->path.empty() && !d->note.empty())
@@ -657,6 +658,7 @@ static void drawPanelRois() {
     g_roiSideProbe.clear();
     ImageDoc* im = cur();
     if (!im) { ImGui::TextDisabled("no image"); return; }
+    drawDecodedVideoBanner();   // values that are not DN say so first (#335)
 
     // channel selector keeps the table to a fixed, readable width
     bool cfa = im->ch == 1 && im->cfa != 0;

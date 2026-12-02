@@ -216,7 +216,7 @@ bool y4mDecode(const uint8_t* p, size_t n, std::vector<Image>& out, std::string&
 }
 
 // ---------------------------------------------------------- the refusals ----
-std::string videoRefusal(const std::string& path) {
+std::string videoRefusal(const std::string& path, VideoDoor door) {
     struct Known { const char* ext; const char* name; bool mayBeLossless; };
     static const Known K[] = {
         { ".mp4",  "MP4 (H.264/HEVC)",                  false },
@@ -253,16 +253,32 @@ std::string videoRefusal(const std::string& path) {
     // every refusal in docs/features/adapters/input-adapters.md §3.2 has. The numbers are
     // MEASURED (docs/features/media/video-support.md §1), not asserted, because "lossy is bad"
     // is an opinion and "a sigma_t of 40 DN16 comes back 0.00" is a result.
-    std::string m = std::string(k->name) +
-        " needs a video codec this build does not link. Decoded 8-bit video is "
-        "display-referred, not DN - a known sigma_t of 40 DN16 comes back as 0.00, "
-        "and noise that IS representable at 8 bits is attenuated 11% with a "
-        "GOP-periodic bias (docs/features/media/video-support.md §1).";
+    //
+    // Since #335 there IS a way to look at one: the ffmpeg and ffprobe on
+    // PATH, as external programs, opening it view-only and labelled. So the
+    // first sentence says which half of that is missing HERE - the tools on
+    // this machine, or (over a link) a peer that decodes no video at all -
+    // and the measured reason follows, because it is why the open is view-only
+    // rather than why there is none.
+    std::string m = std::string(k->name);
+    if (door == VideoDoor::OverLink)
+        m += " needs a video codec, and the peer decodes no video (it runs no ffmpeg for "
+             "you). Copy the file to this machine: with `ffmpeg` and `ffprobe` on PATH "
+             "here it opens VIEW-ONLY, every value labelled \"decoded video - "
+             "display-referred, not DN\".";
+    else
+        m += " needs a video codec this build does not link; it decodes video through the "
+             "`ffmpeg` and `ffprobe` on PATH, and this machine's PATH does not have both. "
+             "Put them on PATH and it opens VIEW-ONLY: one stack, every value labelled "
+             "\"decoded video - display-referred, not DN\".";
+    m += " Not DN, because decoded 8-bit video is display-referred - a known sigma_t of "
+         "40 DN16 comes back as 0.00, and noise that IS representable at 8 bits is "
+         "attenuated 11% with a GOP-periodic bias (docs/features/media/video-support.md §1).";
     if (k->mayBeLossless)
-        m += " This container can also hold a LOSSLESS codec (FFV1, v210), whose values "
-             "would be DN - reading that still needs libavcodec, which this build weighs "
-             "at 95.6 MB against a 7.6 MB viewer (docs/features/media/video-support.md §4).";
-    m += " Convert the frames you want to measure and open the .y4m:\n"
+        m += " This container can also hold a LOSSLESS codec (FFV1, HuffYUV, v210), whose "
+             "values are DN - opened through ffmpeg, those are read as stored values, with "
+             "no label (docs/features/media/video-support.md §6).";
+    m += " To MEASURE a lossy one, convert the frames and open the .y4m:\n"
          "    ffmpeg -i \"" + path + "\" -pix_fmt gray16le -strict -1 out.y4m";
     return m;
 }

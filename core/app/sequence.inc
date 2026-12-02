@@ -1522,6 +1522,10 @@ static void selectImage(int idx) {
     }
     app.current = idx;
     ImageDoc* d = app.images[idx].get();
+    // A video frame decodes HERE, on the step (#335): the forward step reads
+    // the next frame off the open pipe, a jump seeks. Before anything below
+    // or any panel this frame reads the pixels.
+    videoEnsure(d);
     // (A step writes no display range. "Each frame fits itself" used to
     // re-fit the frame stepped onto by WRITING its black/white here; it is a
     // display rule now - displayRangeFor draws each frame at its fit - so the
